@@ -47,9 +47,12 @@ class SqlAlchemyInternshipRepository(IInternshipRepository):
         current_ids = {
             item.id for item in domain_collection if item.id is not None
         }
-        for item_model in list(model_collection):
-            if item_model.id not in current_ids:
-                model_collection.remove(item_model)
+        items_to_remove = [
+            item_model for item_model in model_collection
+            if item_model.id not in current_ids
+        ]
+        for item_model in items_to_remove:
+            model_collection.remove(item_model)
 
         existing_ids = {item_model.id for item_model in model_collection}
         for item in domain_collection:

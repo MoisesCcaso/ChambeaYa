@@ -2,6 +2,8 @@
 
 import unittest
 
+from sqlalchemy.exc import IntegrityError
+
 from recruitment.domain.job_application import JobApplication
 from bootstrap.app import create_app
 from shared.database import db
@@ -150,7 +152,7 @@ class TestJobApplicationRepository(unittest.TestCase):
             status=JobApplication.STATUS_PENDING,
         )
 
-        with self.assertRaises(Exception):
+        with self.assertRaises(IntegrityError):
             self.repository.save_all([p1, invalid])
 
         self.assertEqual(self.repository.find_by_id(p1.id).status, JobApplication.STATUS_PENDING)
