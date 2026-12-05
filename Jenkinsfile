@@ -46,6 +46,50 @@ pipeline {
       // instancia desechable con BD nueva dentro del workspace: las pruebas no tocan el servidor real
       steps { sh 'sh scripts/ci/deploy.sh "$WORKSPACE/.staging" "$STAGING_PORT" "$STAGING_CLIENT_PORT"' }
     }
+    stage('Pruebas de rendimiento (JMeter)') {
+      steps {
+        timeout(time: 10, unit: 'MINUTES') {
+          sh '''
+            set -eu
+            mkdir -p reports
+            rm -f reports/jmeter.jtl
+            rm -rf reports/jmeter-html
+
+            if [ -z "${JMETER_HOME:-}" ]; then
+              echo "Configura JMETER_HOME en el agente Jenkins con la raíz de Apache JMeter" >&2
+              exit 1
+            fi
+            jmeter_bin="$JMETER_HOME/bin/jmeter"
+            if [ ! -x "$jmeter_bin" ]; then
+              echo "No se encontró un ejecutable en $jmeter_bin" >&2
+              exit 1
+            fi
+            "$jmeter_bin" --version
+
+            plan="$WORKSPACE/.jmeter-ci.jmx"
+            trap 'rm -f "$plan"' EXIT
+            python3 scripts/ci/prepare_jmeter_plan.py \\
+              "performance/ChambeaYa - Pruebas de rendimiento.jmx" "$plan"
+
+            "$jmeter_bin" -n -t "$plan" \\
+              -JAPI_HOST=127.0.0.1 \\
+              -JAPI_PORT="$STAGING_PORT" \\
+              -JDEMO_PASSWORD=Demo1234 \\
+              -Jjmeter.save.saveservice.output_format=csv \\
+              -Jjmeter.save.saveservice.print_field_names=true \\
+              -Jjmeter.save.saveservice.successful=true \\
+              -l reports/jmeter.jtl -e -o reports/jmeter-html
+
+            python3 scripts/ci/check_jmeter_results.py reports/jmeter.jtl
+          '''
+        }
+      }
+      post {
+        always {
+          archiveArtifacts artifacts: 'reports/jmeter.jtl,reports/jmeter-html/**', allowEmptyArchive: true
+        }
+      }
+    }
     stage('Pruebas funcionales (Selenium)') {
       steps {
         sh '''

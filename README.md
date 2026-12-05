@@ -2071,33 +2071,58 @@ La guía completa de las funcionales (Page Objects, reportes HTML, casos de prue
 
 # 14. Integración y despliegue continuo (Jenkins)
 
-El `Jenkinsfile` de la raíz define el pipeline. Jenkins lo ejecuta automáticamente cuando detecta cambios en la rama configurada (*Poll SCM*):
+El pipeline está definido en el `Jenkinsfile` de la raíz del proyecto. Jenkins obtiene este archivo desde el repositorio y ejecuta las etapas según la rama y el disparador configurados en el trabajo. La ejecución puede ser manual o automática mediante *Poll SCM*, según la configuración del Job.
 
-| # | Etapa | Qué hace | Si falla |
-|---|-------|----------|----------|
-| 1 | Build (Poetry) | `poetry install` y `poetry build`. Archiva el wheel | Se detiene |
-| 2 | Pruebas unitarias | pytest sin funcionales, con cobertura y reporte JUnit | Se detiene |
-| 3 | Análisis SonarQube | `sonar-scanner` con `sonar-project.properties` | Se detiene |
-| 4 | Quality Gate | Espera el veredicto de SonarQube (máx. 5 min) | Se detiene |
-| 5 | Staging efímero | Instala el wheel en el workspace con BD nueva: API en `127.0.0.1:5002`, cliente en `127.0.0.1:5003` | Se detiene |
-| 6 | Pruebas funcionales | Selenium contra el cliente de staging (`CHAMBEAYA_BASE_URL`), con los datos de prueba creados por la API (`CHAMBEAYA_API_URL`) | Se detiene |
-| 7 | OWASP ZAP Client y API Scan | Ejecuta Baseline pasivo del cliente (`:5003`) y API Scan sobre las operaciones de `:5002/openapi.json`; archiva reportes HTML y JSON. Solo las alertas High bloquean el pipeline | Se detiene y no despliega |
-| 8 | Despliegue | Instala el mismo wheel en `$JENKINS_HOME/chambeaya`: API en `127.0.0.1:5000`, cliente en `127.0.0.1:5001` (los mismos puertos que en local) | Rollback automático |
+| # | Etapa | Descripción | Si falla |
+|---|-------|-------------|----------|
+| 1 | Build (Poetry) | Instala las dependencias, construye el paquete mediante `poetry build` y archiva el wheel generado. | Se detiene |
+| 2 | Pruebas unitarias | Ejecuta pytest, excluyendo las pruebas funcionales, y genera los reportes JUnit y de cobertura. | Se detiene |
+| 3 | Análisis SonarQube | Analiza el código mediante `sonar-scanner` y `sonar-project.properties`. | Se detiene |
+| 4 | Quality Gate | Espera el resultado del análisis de SonarQube, con un tiempo máximo de cinco minutos. | Se detiene |
+| 5 | Staging efímero | Despliega el wheel con una base de datos nueva. La API utiliza `127.0.0.1:5002` y el cliente `127.0.0.1:5003`. | Se detiene |
+| 6 | Pruebas de rendimiento (JMeter) | Ejecuta el plan JMeter en modo no gráfico contra la API de staging. Archiva los resultados JTL y el reporte HTML. Falla si no hay muestras o alguna falla. | Se detiene |
+| 7 | Pruebas funcionales (Selenium) | Ejecuta Selenium contra el cliente de staging (`CHAMBEAYA_BASE_URL`) y utiliza la API (`CHAMBEAYA_API_URL`) para preparar los datos de prueba. | Se detiene |
+| 8 | OWASP ZAP Client y API Scan | Ejecuta Baseline sobre el cliente y API Scan sobre las operaciones de la API. Archiva reportes HTML y JSON. Solo las alertas High bloquean el pipeline. | Se detiene y no despliega |
+| 9 | Despliegue | Instala el mismo wheel en `$JENKINS_HOME/chambeaya`, con la API en `127.0.0.1:5000` y el cliente en `127.0.0.1:5001`. Si la nueva versión no responde, restaura la anterior. | Rollback automático |
 
-El agente Jenkins necesita Docker y debe ejecutarse en Linux: ZAP usa `--network host` para acceder a los puertos loopback del staging. El cliente se analiza con Baseline, que ejecuta el spider tradicional durante hasta 1 minuto y aplica reglas pasivas sin enviar ataques. Se activa el log detallado con `-d`; este modo no usa una política de Active Scan como `Dev Standard`. El API Scan importa `/openapi.json` y ejecuta Active Scan sobre las operaciones descritas. La API sirve ese documento desde sus blueprints REST registrados; se puede consultar en `http://127.0.0.1:5002/openapi.json` durante el staging (o en el puerto de la API local). `servers` se genera con el host y puerto que atendieron la solicitud, por lo que ZAP apunta al mismo staging (`:5002`) y no al despliegue final (`:5000`). El Active Scan de la API puede enviar payloads y modificar datos; su objetivo es solo el staging efímero, que se elimina al finalizar el pipeline. Los reportes `zap-client.html`, `zap-client.json`, `zap-api.html` y `zap-api.json` se archivan incluso si el escaneo o el gate falla. Solo las alertas High bloquean el despliegue.
+## Pruebas de rendimiento (JMeter)
 
-**Despliegue (`scripts/ci/deploy.sh`).** Lo usan staging y el despliegue final:
+JMeter guarda los resultados en `reports/jmeter.jtl` y el tablero HTML en `reports/jmeter-html/`. En CI se desactivan los listeners gráficos en una copia temporal del plan para ejecutar las pruebas en modo no gráfico. El archivo JMX original se conserva para abrirlo y editarlo desde la interfaz gráfica.
 
-- Cada versión se instala en `releases/<timestamp>`, y el symlink `current` apunta a la activa. Se conservan la versión activa y la anterior.
-- La base de datos persiste entre despliegues: solo se aplican `db upgrade` y `seed-demo` (que es idempotente). Antes de migrar se respalda.
-- Uso: `deploy.sh <dir> <api_port> <client_port>`. Levanta `chambeaya` (API) y `chambeaya-client` (cliente) con `API_URL`, `APP_URL` y `CLIENT_ORIGINS` coherentes.
-- Si la versión nueva no responde (API en `/health` y cliente en `/`), se restauran la versión anterior y su base de datos.
-- El servidor corre en modo demo y solo en localhost, porque `ProductionConfig` exige cookies `Secure` (HTTPS).
+En cada agente que ejecute las pruebas de rendimiento se requiere Apache JMeter 5.6.3 y la variable `JMETER_HOME`, que debe apuntar a su carpeta raíz, donde se encuentra `bin/jmeter`. El pipeline invoca `$JMETER_HOME/bin/jmeter`.
 
-**Configuración necesaria en Jenkins:**
+## Análisis de seguridad (OWASP ZAP)
 
-- Plugins: SonarQube Scanner, JUnit, Pipeline, Workspace Cleanup y Timestamper. El agente Linux también necesita Docker disponible para el escaneo ZAP.
-- **Manage Jenkins → System → SonarQube servers:** un servidor llamado `SonarQube`, con la URL de SonarQube y una credencial *Secret text* `sonar-token`.
-- **Manage Jenkins → Tools:** un *SonarQube Scanner* llamado `sonar-scanner`.
-- **En SonarQube:** un webhook hacia `http://<jenkins>/sonarqube-webhook/`. Si Jenkins y SonarQube corren en la misma máquina, agrega `sonar.validateWebhooks=false` a `conf/sonar.properties`.
-- **El job:** *Pipeline script from SCM*, apuntando a este repositorio y a la rama `*/main`, con Script Path `Jenkinsfile`.
+ZAP utiliza Docker con `--network host` para acceder a los puertos loopback del staging, por lo que el agente Jenkins debe ejecutarse en Linux y tener Docker disponible.
+
+El análisis comprende dos procesos:
+
+- **Baseline (cliente):** rastrea el cliente mediante el spider tradicional durante un máximo de un minuto y aplica reglas pasivas sin enviar ataques. Se activa el registro detallado mediante `-d`. Este modo no utiliza una política de Active Scan como `Dev Standard`.
+- **API Scan:** importa el documento `/openapi.json` y ejecuta un análisis activo sobre las operaciones descritas. La API genera este documento a partir de sus blueprints REST registrados.
+
+Durante el staging, el documento se encuentra disponible en `http://127.0.0.1:5002/openapi.json`. El campo `servers` se genera utilizando el host y puerto que atendieron la solicitud, por lo que ZAP apunta al staging (`:5002`) y no al despliegue final (`:5000`).
+
+El Active Scan de la API puede enviar payloads y modificar datos. Por ello, se ejecuta exclusivamente contra el staging efímero, cuya base de datos se elimina al finalizar el pipeline.
+
+Los reportes se guardan como `zap-client.html`, `zap-client.json`, `zap-api.html` y `zap-api.json`. Se archivan incluso si el escaneo falla, siempre que el mecanismo de archivado del pipeline esté configurado para ejecutarse independientemente del resultado de la etapa. Solo las alertas de severidad High bloquean el despliegue.
+
+## Despliegue (`scripts/ci/deploy.sh`)
+
+El script se utiliza tanto para staging como para el despliegue final:
+
+- **Versiones:** cada versión se instala en `releases/<timestamp>` y el enlace simbólico `current` apunta a la versión activa. Se conservan la versión activa y la anterior.
+- **Base de datos:** staging utiliza una base nueva dentro del espacio de trabajo. En el despliegue final, la base de datos persiste entre versiones. Antes de migrar se genera un respaldo y se aplican `db upgrade` y `seed-demo`, que es idempotente.
+- **Ejecución:** el script recibe los parámetros `deploy.sh <dir> <api_port> <client_port>`. Levanta `chambeaya` (API) y `chambeaya-client` (cliente), configurando coherentemente `API_URL`, `APP_URL` y `CLIENT_ORIGINS`.
+- **Rollback:** si la nueva versión no responde correctamente (API en `/health` y cliente en `/`), se restaura la versión anterior junto con su base de datos.
+
+El servidor se ejecuta en modo demo y únicamente en localhost, debido a que `ProductionConfig` exige cookies `Secure` (HTTPS).
+
+## Configuración necesaria en Jenkins
+
+- **Requisitos del agente:** Python 3, Java y Git. El pipeline instala Poetry en el espacio de trabajo. Para ejecutar ZAP también se necesita Linux y Docker.
+- **Plugins:** instala SonarQube Scanner, JUnit, Pipeline, Workspace Cleanup y Timestamper.
+- **Servidor SonarQube:** en **Manage Jenkins → System → SonarQube servers**, configura un servidor llamado `SonarQube`, con su URL accesible desde el agente y una credencial de tipo `Secret text` con el token de análisis. Utiliza esa misma URL en `sonar.host.url` dentro de `sonar-project.properties`.
+- **SonarQube Scanner:** en **Manage Jenkins → Tools**, configura un SonarQube Scanner con el nombre `sonar-scanner`. La clave del proyecto debe coincidir con `sonar.projectKey` en `sonar-project.properties`.
+- **JMeter:** instala Apache JMeter 5.6.3 y define `JMETER_HOME` en los agentes que ejecuten las pruebas de rendimiento.
+- **Webhook:** configura en SonarQube un webhook hacia `http://<jenkins>/sonarqube-webhook/`. En Jenkins, **Manage Jenkins → System → Jenkins Location → Jenkins URL** debe contener una dirección accesible desde SonarQube. Si SonarQube rechaza el destino local, desactiva **Enable local webhooks validation** en su configuración de seguridad.
+- **Trabajo Jenkins:** crea un trabajo de tipo *Pipeline script from SCM*, selecciona el repositorio y la rama que contiene el `Jenkinsfile`, y establece `Jenkinsfile` como *Script Path*. Configura el disparador según el flujo de trabajo del equipo.

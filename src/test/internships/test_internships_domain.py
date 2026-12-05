@@ -135,22 +135,25 @@ class TestInternship(unittest.TestCase):
         self.assertIs(internship.remove_evaluation(4), evaluation)
         self.assertEqual(internship.evaluations, [])
 
-    def test_remove_rejects_a_missing_record(self):
-        cases = (
-            ("remove_deliverable", "Entregable no encontrado"),
-            ("remove_evaluation", "Evaluación no encontrada"),
-        )
-        for method_name, text in cases:
-            with self.subTest(method_name=method_name):
-                with self.assertRaisesRegex(ValueError, text):
-                    getattr(Internship(), method_name)(999)
+    def test_remove_rejects_a_missing_deliverable(self):
+        internship = Internship()
+        with self.assertRaisesRegex(ValueError, "Entregable no encontrado"):
+            internship.remove_deliverable(999)
 
-    def test_finished_does_not_allow_removals(self):
-        for method_name in ("remove_deliverable", "remove_evaluation"):
-            with self.subTest(method_name=method_name):
-                internship = Internship(status=Internship.STATUS_FINISHED)
-                with self.assertRaisesRegex(ValueError, "práctica finalizada"):
-                    getattr(internship, method_name)(1)
+    def test_remove_rejects_a_missing_evaluation(self):
+        internship = Internship()
+        with self.assertRaisesRegex(ValueError, "Evaluación no encontrada"):
+            internship.remove_evaluation(999)
+
+    def test_finished_internship_does_not_allow_deliverable_removal(self):
+        internship = Internship(status=Internship.STATUS_FINISHED)
+        with self.assertRaisesRegex(ValueError, "práctica finalizada"):
+            internship.remove_deliverable(1)
+
+    def test_finished_internship_does_not_allow_evaluation_removal(self):
+        internship = Internship(status=Internship.STATUS_FINISHED)
+        with self.assertRaisesRegex(ValueError, "práctica finalizada"):
+            internship.remove_evaluation(1)
 
     def test_histories_are_sorted_without_altering_the_collections(self):
         now_value = datetime.now(timezone.utc)
