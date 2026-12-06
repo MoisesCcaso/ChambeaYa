@@ -12,7 +12,7 @@ from flask import (
 from werkzeug.utils import secure_filename
 
 from bootstrap.dependencies import container
-from shared.http_messages import NOT_AUTHENTICATED, COMPANY_NOT_FOUND
+from shared.http_messages import NOT_AUTHENTICATED
 
 
 internship_bp = Blueprint("practica", __name__, url_prefix="/practicas")
@@ -60,24 +60,14 @@ def get_authenticated_user_id():
     return session.get("usuario_id")
 
 
-def get_authenticated_company():
-    user_id = get_authenticated_user_id()
-    if user_id is None:
-        return None
-    return container.get_profiles_api().find_company_by_user_id(user_id)
-
-
 @internship_bp.post("")
 def start_internship():
     user_id = get_authenticated_user_id()
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
-    company = get_authenticated_company()
-    if company is None:
-        return jsonify({"error": COMPANY_NOT_FOUND}), 403
 
     job_application_id = (request.get_json(silent=True) or {}).get("postulacion_id")
-    internship = build_internship_service().start_internship(company.id, job_application_id)
+    internship = build_internship_service().start_internship(user_id, job_application_id)
     return jsonify(serialize_internship(internship)), 201
 
 
@@ -105,12 +95,8 @@ def register_evaluation(internship_id):
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
 
-    company = get_authenticated_company()
-    if company is None:
-        return jsonify({"error": COMPANY_NOT_FOUND}), 403
-
     payload = request.get_json(silent=True) or {}
-    internship = build_internship_service().evaluate(company.id, internship_id, payload.get("puntaje"))
+    internship = build_internship_service().evaluate(user_id, internship_id, payload.get("puntaje"))
     data = serialize_internship(internship)
     return jsonify(data), 201
 
@@ -201,11 +187,8 @@ def delete_evaluation(internship_id, evaluation_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
-    company = get_authenticated_company()
-    if company is None:
-        return jsonify({"error": COMPANY_NOT_FOUND}), 403
     data = serialize_evaluation(
-        build_internship_service().delete_evaluation(company.id, internship_id, evaluation_id)
+        build_internship_service().delete_evaluation(user_id, internship_id, evaluation_id)
     )
     return jsonify(data), 200
 
@@ -238,9 +221,5 @@ def finish_internship(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
-    company = get_authenticated_company()
-    if company is None:
-        return jsonify({"error": COMPANY_NOT_FOUND}), 403
-
-    data = serialize_internship(build_internship_service().finish(company.id, internship_id))
+    data = serialize_internship(build_internship_service().finish(user_id, internship_id))
     return jsonify(data), 200

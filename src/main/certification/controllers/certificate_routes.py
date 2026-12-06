@@ -7,7 +7,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
 from bootstrap.dependencies import container
-from shared.http_messages import NOT_AUTHENTICATED, COMPANY_NOT_FOUND, CERTIFICATE_NOT_FOUND
+from shared.http_messages import NOT_AUTHENTICATED, CERTIFICATE_NOT_FOUND
 
 
 certificate_bp = Blueprint("certificado", __name__, url_prefix="/certificados")
@@ -53,13 +53,8 @@ def issue_certificate_route(internship_id):
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
 
-    profiles = container.get_profiles_api()
-    company = profiles.find_company_by_user_id(user_id)
-    if company is None:
-        return jsonify({"error": COMPANY_NOT_FOUND}), 403
-
     certificate, created = build_certification_service().issue_certificate(
-        company.id, internship_id
+        user_id, internship_id
     )
 
     return jsonify(serialize_certificate(certificate)), 201 if created else 200

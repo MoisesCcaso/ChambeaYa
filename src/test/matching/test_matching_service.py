@@ -97,6 +97,48 @@ class TestMatchingApplicationService(TestCase):
 
         self.profiles.find_intern_by_user_id.assert_not_called()
 
+    def test_bdd_calculate_for_intern_notifies_when_suggestions_exist(self):
+        # Dado un practicante con sugerencias compatibles y un servicio de notificaciones
+        notifications = Mock()
+        self.service.notifications = notifications
+
+        # Cuando calcula su matching
+        results = self.service.calculate_for_intern(user_id=5)
+
+        # Entonces guarda las sugerencias y envía la notificación NUEVAS_SUGERENCIAS
+        self.assertEqual(2, len(results))
+        notifications.notify.assert_called_once_with(
+            recipient_user_id=5,
+            notification_type="NUEVAS_SUGERENCIAS",
+            message="Nuevas sugerencias de convocatorias disponibles",
+        )
+
+    def test_bdd_calculate_for_intern_does_not_notify_when_no_suggestions(self):
+        # Dado un practicante sin sugerencias compatibles
+        notifications = Mock()
+        self.service.notifications = notifications
+        self.matching_domain_service.filter_job_postings.return_value = []
+
+        # Cuando calcula su matching
+        results = self.service.calculate_for_intern(user_id=5)
+
+        # Entonces no se envía ninguna notificación
+        self.assertEqual([], results)
+        notifications.notify.assert_not_called()
+
+    def test_bdd_calculate_for_intern_tolerates_notification_failure(self):
+        # Dado un servicio de notificaciones que falla al enviar
+        notifications = Mock()
+        notifications.notify.side_effect = RuntimeError("Notification service down")
+        self.service.notifications = notifications
+
+        # Cuando calcula su matching
+        results = self.service.calculate_for_intern(user_id=5)
+
+        # Entonces el cálculo de matching concluye normalmente sin propagar la excepción
+        self.assertIs(self.results, results)
+        notifications.notify.assert_called_once()
+
 
 if __name__ == "__main__":
     import unittest

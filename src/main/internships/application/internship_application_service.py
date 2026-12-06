@@ -4,6 +4,7 @@ from recruitment.api import JobApplication
 from internships.domain.internship import Internship
 from shared.error_messages import JOB_POSTING_NOT_FOUND, JOB_APPLICATION_NOT_FOUND
 from shared.errors import ConflictError, ForbiddenError, NotFoundError
+from shared.http_messages import COMPANY_NOT_FOUND
 
 INTERNSHIP_NOT_FOUND: Final = "Práctica no encontrada"
 
@@ -15,8 +16,9 @@ class InternshipApplicationService:
         self.recruitment = recruitment
         self.notifications = notifications
 
-    def start_internship(self, company_id, job_application_id):
+    def start_internship(self, user_id, job_application_id):
         self._require_repositories()
+        company = self._require_company(user_id)
         job_application = self.recruitment.find_job_application(job_application_id)
         if job_application is None:
             raise NotFoundError(JOB_APPLICATION_NOT_FOUND)
@@ -26,7 +28,7 @@ class InternshipApplicationService:
         job_posting = self.recruitment.find_job_posting(job_application.job_posting_id)
         if job_posting is None:
             raise NotFoundError(JOB_POSTING_NOT_FOUND)
-        if job_posting.company_id != company_id:
+        if job_posting.company_id != company.id:
             raise ForbiddenError("La postulación no pertenece a esta empresa")
 
         existing = self.internship_repository.find_by_job_application_id(job_application_id)
@@ -54,8 +56,9 @@ class InternshipApplicationService:
         self.internship_repository.save(internship)
         return removed
 
-    def evaluate(self, company_id, internship_id, score):
+    def evaluate(self, user_id, internship_id, score):
         self._require_repositories()
+        company = self._require_company(user_id)
         internship = self.internship_repository.find_by_id(internship_id)
         if internship is None:
             raise NotFoundError(INTERNSHIP_NOT_FOUND)
@@ -66,7 +69,7 @@ class InternshipApplicationService:
         job_posting = self.recruitment.find_job_posting(job_application.job_posting_id)
         if job_posting is None:
             raise NotFoundError(JOB_POSTING_NOT_FOUND)
-        if job_posting.company_id != company_id:
+        if job_posting.company_id != company.id:
             raise ForbiddenError("La práctica no pertenece a una convocatoria de esta empresa")
 
         internship.register_evaluation(score)
@@ -98,22 +101,24 @@ class InternshipApplicationService:
         internship = self._get_visible_internship(user_id, internship_id)
         return internship.get_evaluations_history()
 
-    def delete_evaluation(self, company_id, internship_id, evaluation_id):
+    def delete_evaluation(self, user_id, internship_id, evaluation_id):
         self._require_repositories()
+        company = self._require_company(user_id)
         internship = self.internship_repository.find_by_id(internship_id)
         if internship is None:
             raise NotFoundError(INTERNSHIP_NOT_FOUND)
-        self._require_company_owner(company_id, internship)
+        self._require_company_owner(company.id, internship)
         deleted = internship.remove_evaluation(evaluation_id)
         self.internship_repository.save(internship)
         return deleted
 
-    def finish(self, company_id, internship_id):
+    def finish(self, user_id, internship_id):
         self._require_repositories()
+        company = self._require_company(user_id)
         internship = self.internship_repository.find_by_id(internship_id)
         if internship is None:
             raise NotFoundError(INTERNSHIP_NOT_FOUND)
-        self._require_company_owner(company_id, internship)
+        self._require_company_owner(company.id, internship)
 
         internship.finish()
         return self.internship_repository.save(internship)
@@ -176,6 +181,12 @@ class InternshipApplicationService:
         if job_posting.company_id != company_id:
             raise ForbiddenError("La práctica no pertenece a esta empresa")
         return job_posting
+
+    def _require_company(self, user_id):
+        company = self.profiles.find_company_by_user_id(user_id)
+        if company is None:
+            raise ForbiddenError(COMPANY_NOT_FOUND)
+        return company
 
     def _require_repositories(self):
         if any(
