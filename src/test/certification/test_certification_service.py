@@ -14,7 +14,9 @@ from profiles.api import ProfilesApi
 from internships.domain.evaluation import Evaluation
 from internships.api import InternshipsApi
 from internships.domain.internship import Internship
+from shared.errors import ForbiddenError
 
+COMPANY_USER_ID = 100
 COMPANY_ID = 10
 INTERNSHIP_ID = 7
 
@@ -41,9 +43,11 @@ class TestCertificationService(unittest.TestCase):
         self.job_posting = SimpleNamespace(id=40, company_id=COMPANY_ID, title="Practicas QA")
         self.intern = SimpleNamespace(id=30, first_names="Ana", last_names="Quispe")
 
+        self.company = SimpleNamespace(id=COMPANY_ID, user_id=COMPANY_USER_ID)
         self.internships.find_internship.return_value = self.internship
         self.recruitment.find_job_application.return_value = self.job_application
         self.recruitment.find_job_posting.return_value = self.job_posting
+        self.profiles.find_company_by_user_id.return_value = self.company
         self.profiles.find_intern_by_id.return_value = self.intern
         self.certificates.find_by_internship_id.return_value = None
         self.certificates.save.side_effect = lambda certificate: certificate
@@ -114,8 +118,21 @@ class TestCertificationService(unittest.TestCase):
             self.service.issue_certificate(COMPANY_ID, INTERNSHIP_ID)
 
     def test_foreign_company_cannot_issue(self):
+        self.profiles.find_company_by_user_id.return_value = SimpleNamespace(id=999)
         with self.assertRaisesRegex(ValueError, "no pertenece"):
             self.service.issue_certificate(999, INTERNSHIP_ID)
+        self.certificates.save.assert_not_called()
+
+    def test_bdd_issue_certificate_rejects_user_without_company(self):
+        # Dado un usuario autenticado sin perfil de empresa
+        self.profiles.find_company_by_user_id.return_value = None
+
+        # Cuando intenta emitir un certificado
+        with self.assertRaisesRegex(ForbiddenError, "Empresa no encontrada"):
+            self.service.issue_certificate(COMPANY_USER_ID, INTERNSHIP_ID)
+
+        # Entonces no se consulta la práctica ni se guarda ningún certificado
+        self.internships.find_internship.assert_not_called()
         self.certificates.save.assert_not_called()
 
     def test_missing_intern_raises(self):

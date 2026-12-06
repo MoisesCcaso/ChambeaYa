@@ -1,4 +1,4 @@
-from flask import Blueprint, current_app, jsonify, session
+from flask import Blueprint, jsonify, session
 
 from bootstrap.dependencies import container
 from shared.http_messages import NOT_AUTHENTICATED
@@ -50,18 +50,5 @@ def calculate_match():
 
     results = build_matching_service().calculate_for_intern(user_id)
     data = [serialize_result(r) for r in results]
-
-    if data:
-        try:
-            notifications = container.get_notifications_api()
-            notifications.notify(
-                recipient_user_id=user_id,
-                notification_type="NUEVAS_SUGERENCIAS",
-                message="Nuevas sugerencias de convocatorias disponibles",
-            )
-        except Exception:
-            current_app.logger.exception(
-                "No se pudo crear la notificación de nuevas sugerencias"
-            )
 
     return jsonify(data), 200

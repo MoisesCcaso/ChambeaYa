@@ -1,8 +1,10 @@
 """Unit tests for the recruitment Parameter Objects (DTOs / Command Objects) (Issue #180)."""
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import create_autospec
 
+from profiles.api import ProfilesApi
 from recruitment.application.job_posting_application_service import JobPostingApplicationService
 from recruitment.application.dtos import (
     JobPostingCommand,
@@ -16,7 +18,14 @@ class TestJobPostingCommandDTO(unittest.TestCase):
 
     def setUp(self):
         self.mock_repo = create_autospec(IJobPostingRepository, instance=True)
-        self.service = JobPostingApplicationService(job_posting_repository=self.mock_repo)
+        self.mock_profiles = create_autospec(ProfilesApi, instance=True)
+        self.mock_profiles.find_company_by_user_id.return_value = SimpleNamespace(
+            id=3, user_id=103, verified=True
+        )
+        self.service = JobPostingApplicationService(
+            job_posting_repository=self.mock_repo,
+            profiles=self.mock_profiles,
+        )
 
     def test_from_dict_builds_typed_command(self):
         cmd = JobPostingCommand.from_dict({
@@ -44,7 +53,7 @@ class TestJobPostingCommandDTO(unittest.TestCase):
         )
         self.mock_repo.save.side_effect = lambda c: c
 
-        result = self.service.create_job_posting(company_id=3, data=cmd)
+        result = self.service.create_job_posting(user_id=103, data=cmd)
 
         self.assertEqual(result.title, "Data Engineer")
         self.assertEqual(result.description, "ETL pipelines")
@@ -68,7 +77,7 @@ class TestJobPostingCommandDTO(unittest.TestCase):
             required_skills=["Flask"],
             benefits=["Mentoría"],
         )
-        result = self.service.update(company_id=3, job_posting_id=10, data=cmd)
+        result = self.service.update(user_id=103, job_posting_id=10, data=cmd)
 
         self.assertEqual(result.title, "Actualizado con DTO")
         self.assertEqual(result.required_skills, ["Flask"])

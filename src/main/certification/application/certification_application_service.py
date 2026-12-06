@@ -1,6 +1,7 @@
 from certification.domain.certification_domain_service import CertificationDomainService
 from shared.error_messages import JOB_POSTING_NOT_FOUND, JOB_APPLICATION_NOT_FOUND
 from shared.errors import ForbiddenError, NotFoundError
+from shared.http_messages import COMPANY_NOT_FOUND
 
 class CertificationApplicationService:
     def __init__(self, certificate_repository=None, internships=None,
@@ -11,8 +12,9 @@ class CertificationApplicationService:
         self.profiles = profiles
         self.notifications = notifications
 
-    def issue_certificate(self, company_id, internship_id):
+    def issue_certificate(self, user_id, internship_id):
         self._require_repositories()
+        company = self._require_company(user_id)
 
         internship = self.internships.find_internship(internship_id)
         if internship is None:
@@ -25,7 +27,7 @@ class CertificationApplicationService:
         job_posting = self.recruitment.find_job_posting(job_application.job_posting_id)
         if job_posting is None:
             raise NotFoundError(JOB_POSTING_NOT_FOUND)
-        if job_posting.company_id != company_id:
+        if job_posting.company_id != company.id:
             raise ForbiddenError("La práctica no pertenece a una convocatoria de esta empresa")
 
         intern = self.profiles.find_intern_by_id(internship.intern_id)
@@ -76,6 +78,12 @@ class CertificationApplicationService:
     def find_by_internship_id(self, internship_id):
         self._require_repositories()
         return self.certificate_repository.find_by_internship_id(internship_id)
+
+    def _require_company(self, user_id):
+        company = self.profiles.find_company_by_user_id(user_id)
+        if company is None:
+            raise ForbiddenError(COMPANY_NOT_FOUND)
+        return company
 
     def _require_repositories(self):
         if any(

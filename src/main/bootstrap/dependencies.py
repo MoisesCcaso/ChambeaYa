@@ -80,7 +80,10 @@ class DependencyContainer:
     def get_job_posting_service(self):
         if "job_posting_service" in self._services:
             return self._services["job_posting_service"]
-        return JobPostingApplicationService(self.get_job_posting_repository())
+        return JobPostingApplicationService(
+            self.get_job_posting_repository(),
+            profiles=self.get_profiles_api(),
+        )
 
     def get_internship_service(self):
         if "internship_service" in self._services:
@@ -111,6 +114,7 @@ class DependencyContainer:
             profiles=self.get_profiles_api(),
             recruitment=self.get_recruitment_api(),
             matching_domain_service=MatchingDomainService(),
+            notifications=self.get_notifications_api(),
         )
 
     def get_notification_service(self):

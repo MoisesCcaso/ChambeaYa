@@ -182,6 +182,7 @@ class TestJobApplicationService(unittest.TestCase):
         self.assertIn("Perfil de practicante no encontrado", str(ctx.exception))
 
     def test_list_for_job_posting(self):
+        self.mock_profiles.find_company_by_user_id.return_value = MagicMock(id=3)
         job_posting = JobPosting(id=10, company_id=3)
         self.mock_job_posting_repo.find_by_id.return_value = job_posting
 
@@ -194,7 +195,7 @@ class TestJobApplicationService(unittest.TestCase):
         internship = MagicMock(id=1000)
         self.mock_internships.find_by_job_application_id.return_value = internship
 
-        result = self.service.list_for_job_posting(company_id=3, job_posting_id=10)
+        result = self.service.list_for_job_posting(user_id=30, job_posting_id=10)
 
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0], (p1, intern, internship))
@@ -212,6 +213,7 @@ class TestJobApplicationService(unittest.TestCase):
         self.assertIs(result[0].job_posting, c1)
 
     def test_list_for_job_posting_returns_named_attributes(self):
+        self.mock_profiles.find_company_by_user_id.return_value = MagicMock(id=3)
         self.mock_job_posting_repo.find_by_id.return_value = JobPosting(id=10, company_id=3)
         p1 = JobApplication(id=1, job_posting_id=10, intern_id=50)
         self.mock_job_application_repo.find_by_job_posting_id.return_value = [p1]
@@ -220,52 +222,56 @@ class TestJobApplicationService(unittest.TestCase):
         self.mock_profiles.find_intern_by_id.return_value = intern
         self.mock_internships.find_by_job_application_id.return_value = internship
 
-        result = self.service.list_for_job_posting(company_id=3, job_posting_id=10)
+        result = self.service.list_for_job_posting(user_id=30, job_posting_id=10)
 
         self.assertIs(result[0].job_application, p1)
         self.assertIs(result[0].intern, intern)
         self.assertIs(result[0].internship, internship)    
 
     def test_require_owned_job_posting_in_list_for_job_posting(self):
+        self.mock_profiles.find_company_by_user_id.return_value = MagicMock(id=1)
         # Missing job posting
         self.mock_job_posting_repo.find_by_id.return_value = None
         with self.assertRaises(ValueError) as ctx:
-            self.service.list_for_job_posting(company_id=1, job_posting_id=99)
+            self.service.list_for_job_posting(user_id=10, job_posting_id=99)
         self.assertIn("Convocatoria no encontrada", str(ctx.exception))
 
         # Job posting owned by another company
         foreign_job_posting = JobPosting(id=10, company_id=2)
         self.mock_job_posting_repo.find_by_id.return_value = foreign_job_posting
         with self.assertRaises(ValueError) as ctx2:
-            self.service.list_for_job_posting(company_id=1, job_posting_id=10)
+            self.service.list_for_job_posting(user_id=10, job_posting_id=10)
         self.assertIn("La convocatoria no pertenece a esta empresa", str(ctx2.exception))
 
     # ------------------- select_candidate tests -------------------
 
     def test_select_candidate_job_application_or_posting_not_found(self):
+        self.mock_profiles.find_company_by_user_id.return_value = MagicMock(id=1)
         self.mock_job_application_repo.find_by_id.return_value = None
         with self.assertRaises(ValueError) as ctx:
-            self.service.select_candidate(company_id=1, job_application_id=99)
+            self.service.select_candidate(user_id=10, job_application_id=99)
         self.assertIn("Postulación no encontrada", str(ctx.exception))
 
         job_application = JobApplication(id=1, job_posting_id=10)
         self.mock_job_application_repo.find_by_id.return_value = job_application
         self.mock_job_posting_repo.find_by_id.return_value = None
         with self.assertRaises(ValueError) as ctx2:
-            self.service.select_candidate(company_id=1, job_application_id=1)
+            self.service.select_candidate(user_id=10, job_application_id=1)
         self.assertIn("Convocatoria no encontrada", str(ctx2.exception))
 
     def test_select_candidate_from_foreign_job_posting_raises(self):
+        self.mock_profiles.find_company_by_user_id.return_value = MagicMock(id=1)
         job_application = JobApplication(id=1, job_posting_id=10)
         self.mock_job_application_repo.find_by_id.return_value = job_application
         other_company_job_posting = JobPosting(id=10, company_id=2)
         self.mock_job_posting_repo.find_by_id.return_value = other_company_job_posting
 
         with self.assertRaises(ValueError) as ctx:
-            self.service.select_candidate(company_id=1, job_application_id=1)
+            self.service.select_candidate(user_id=10, job_application_id=1)
         self.assertIn("La convocatoria no pertenece a esta empresa", str(ctx.exception))
 
     def test_select_candidate_fails_if_another_internship_already_started(self):
+        self.mock_profiles.find_company_by_user_id.return_value = MagicMock(id=1)
         application_to_select = JobApplication(id=1, job_posting_id=10, status=JobApplication.STATUS_PENDING)
         another_application = JobApplication(id=2, job_posting_id=10, status=JobApplication.STATUS_SELECTED)
 
@@ -277,10 +283,11 @@ class TestJobApplicationService(unittest.TestCase):
         self.mock_internships.find_by_job_application_id.return_value = MagicMock(id=555)
 
         with self.assertRaises(ValueError) as ctx:
-            self.service.select_candidate(company_id=1, job_application_id=1)
+            self.service.select_candidate(user_id=10, job_application_id=1)
         self.assertIn("No se puede cambiar al candidato porque la práctica seleccionada ya inició", str(ctx.exception))
 
     def test_select_candidate_succeeds_and_rejects_other_pending_or_selected(self):
+        self.mock_profiles.find_company_by_user_id.return_value = MagicMock(id=1)
         job_application_1 = JobApplication(id=1, job_posting_id=10, status=JobApplication.STATUS_PENDING)
         job_application_2 = JobApplication(id=2, job_posting_id=10, status=JobApplication.STATUS_PENDING)
         job_application_3 = JobApplication(id=3, job_posting_id=10, status=JobApplication.STATUS_SELECTED)
@@ -291,7 +298,7 @@ class TestJobApplicationService(unittest.TestCase):
         self.mock_internships.find_by_job_application_id.return_value = None
         self.mock_job_application_repo.save_all.side_effect = lambda items: list(items)
 
-        result = self.service.select_candidate(company_id=1, job_application_id=1)
+        result = self.service.select_candidate(user_id=10, job_application_id=1)
 
         self.assertEqual(result.id, 1)
         self.assertEqual(result.status, JobApplication.STATUS_SELECTED)
@@ -304,6 +311,7 @@ class TestJobApplicationService(unittest.TestCase):
         self.mock_job_application_repo.save.assert_not_called()
 
     def test_select_candidate_sends_notifications_to_candidates(self):
+        self.mock_profiles.find_company_by_user_id.return_value = MagicMock(id=1)
         mock_notif = unittest.mock.Mock()
         self.service.notifications = mock_notif
         job_application_1 = JobApplication(id=1, job_posting_id=10, intern_id=101, status=JobApplication.STATUS_PENDING)
@@ -321,7 +329,7 @@ class TestJobApplicationService(unittest.TestCase):
             intern_1 if pid == 101 else intern_2
         )
 
-        result = self.service.select_candidate(company_id=1, job_application_id=1)
+        result = self.service.select_candidate(user_id=10, job_application_id=1)
 
         self.assertEqual(result.id, 1)
         self.assertEqual(mock_notif.notify.call_count, 2)
@@ -339,6 +347,7 @@ class TestJobApplicationService(unittest.TestCase):
         )
 
     def test_select_candidate_tolerates_notification_error(self):
+        self.mock_profiles.find_company_by_user_id.return_value = MagicMock(id=1)
         mock_notif = unittest.mock.Mock()
         mock_notif.notify.side_effect = RuntimeError("Notification Error")
         self.service.notifications = mock_notif
@@ -351,26 +360,28 @@ class TestJobApplicationService(unittest.TestCase):
         self.mock_job_application_repo.save_all.side_effect = lambda items: list(items)
         self.mock_profiles.find_intern_by_id.return_value = unittest.mock.Mock(user_id=201)
 
-        result = self.service.select_candidate(company_id=1, job_application_id=1)
+        result = self.service.select_candidate(user_id=10, job_application_id=1)
         self.assertEqual(result.id, 1)
 
     # ------------------- reject_candidate, cancel and reconsider_candidate tests -------------------
 
     def test_reject_candidate_succeeds(self):
+        self.mock_profiles.find_company_by_user_id.return_value = MagicMock(id=1)
         job_application = JobApplication(id=1, job_posting_id=10, status=JobApplication.STATUS_PENDING)
         self.mock_job_application_repo.find_by_id.return_value = job_application
         self.mock_job_posting_repo.find_by_id.return_value = JobPosting(id=10, company_id=1)
         self.mock_job_application_repo.save.return_value = job_application
 
-        result = self.service.reject_candidate(company_id=1, job_application_id=1)
+        result = self.service.reject_candidate(user_id=10, job_application_id=1)
 
         self.assertEqual(result.status, JobApplication.STATUS_REJECTED)
         self.mock_job_application_repo.save.assert_called_once_with(job_application)
 
     def test_reject_candidate_job_application_not_found(self):
+        self.mock_profiles.find_company_by_user_id.return_value = MagicMock(id=1)
         self.mock_job_application_repo.find_by_id.return_value = None
         with self.assertRaises(ValueError) as ctx:
-            self.service.reject_candidate(company_id=1, job_application_id=99)
+            self.service.reject_candidate(user_id=10, job_application_id=99)
         self.assertIn("Postulación no encontrada", str(ctx.exception))
 
     def test_cancel_success_and_errors(self):
@@ -405,10 +416,11 @@ class TestJobApplicationService(unittest.TestCase):
         self.mock_job_application_repo.save.assert_called_once_with(own_application)
 
     def test_reconsider_candidate_success_and_errors(self):
+        self.mock_profiles.find_company_by_user_id.return_value = MagicMock(id=1)
         # Job application not found
         self.mock_job_application_repo.find_by_id.return_value = None
         with self.assertRaises(ValueError) as ctx:
-            self.service.reconsider_candidate(company_id=1, job_application_id=99)
+            self.service.reconsider_candidate(user_id=10, job_application_id=99)
         self.assertIn("Postulación no encontrada", str(ctx.exception))
 
         job_application = JobApplication(id=1, job_posting_id=10, status=JobApplication.STATUS_REJECTED)
@@ -418,16 +430,62 @@ class TestJobApplicationService(unittest.TestCase):
         # With an internship already started
         self.mock_internships.find_by_job_application_id.return_value = MagicMock(id=123)
         with self.assertRaises(ValueError) as ctx2:
-            self.service.reconsider_candidate(company_id=1, job_application_id=1)
+            self.service.reconsider_candidate(user_id=10, job_application_id=1)
         self.assertIn("No se puede cambiar la decisión porque la práctica ya fue iniciada", str(ctx2.exception))
 
         # Successful reconsideration
         self.mock_internships.find_by_job_application_id.return_value = None
         self.mock_job_application_repo.save.return_value = job_application
 
-        result = self.service.reconsider_candidate(company_id=1, job_application_id=1)
+        result = self.service.reconsider_candidate(user_id=10, job_application_id=1)
         self.assertEqual(result.status, JobApplication.STATUS_PENDING)
         self.mock_job_application_repo.save.assert_called_once_with(job_application)
+
+    def test_bdd_reject_and_reconsider_candidate_notify_intern(self):
+        # Dado una empresa válida, un practicante con user_id y servicio de notificaciones
+        self.mock_profiles.find_company_by_user_id.return_value = MagicMock(id=1)
+        self.mock_profiles.find_intern_by_id.return_value = MagicMock(id=50, user_id=250)
+        mock_notif = unittest.mock.Mock()
+        self.service.notifications = mock_notif
+        self.mock_internships.find_by_job_application_id.return_value = None
+        self.mock_job_posting_repo.find_by_id.return_value = JobPosting(id=10, company_id=1)
+        self.mock_job_application_repo.save.side_effect = lambda item: item
+
+        # Cuando la empresa rechaza la postulación
+        app_pending = JobApplication(id=1, job_posting_id=10, intern_id=50, status=JobApplication.STATUS_PENDING)
+        self.mock_job_application_repo.find_by_id.return_value = app_pending
+        self.service.reject_candidate(user_id=10, job_application_id=1)
+
+        # Entonces se envía notificación POSTULACION_RECHAZADA
+        mock_notif.notify.assert_called_with(
+            recipient_user_id=250,
+            notification_type="POSTULACION_RECHAZADA",
+            message="Tu postulación no fue seleccionada",
+            metadata={"postulacion_id": 1},
+        )
+
+        # Cuando la empresa reconsidera la postulación
+        self.service.reconsider_candidate(user_id=10, job_application_id=1)
+
+        # Entonces se envía notificación POSTULACION_RECONSIDERADA
+        mock_notif.notify.assert_called_with(
+            recipient_user_id=250,
+            notification_type="POSTULACION_RECONSIDERADA",
+            message="La empresa volvió a considerar tu postulación",
+            metadata={"postulacion_id": 1},
+        )
+
+    def test_bdd_company_operation_rejects_user_without_company(self):
+        # Dado un usuario sin perfil de empresa
+        self.mock_profiles.find_company_by_user_id.return_value = None
+
+        # Cuando intenta reconsiderar una postulación
+        from shared.errors import ForbiddenError
+        with self.assertRaisesRegex(ForbiddenError, "Empresa no encontrada"):
+            self.service.reconsider_candidate(user_id=999, job_application_id=1)
+
+        # Entonces no consulta ni modifica postulaciones
+        self.mock_job_application_repo.find_by_id.assert_not_called()
         
     def test_apply_to_missing_job_posting_uses_standard_message(self):
         self.mock_profiles.find_intern_by_user_id.return_value = MagicMock(

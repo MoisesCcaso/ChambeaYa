@@ -161,3 +161,15 @@ def test_views_and_assets_live_only_in_the_client():
     for folder in ("templates", "static"):
         assert not (MAIN / "bootstrap" / folder).exists(), f"bootstrap/{folder}/ belongs to the client"
         assert (MAIN / "client" / folder).is_dir(), f"client/{folder}/ is missing"
+
+
+def test_controllers_do_not_call_profiles_or_notifications_apis():
+    forbidden_calls = ("get_profiles_api", "get_notifications_api")
+    violations = []
+    for context in CONTEXTS:
+        for path in modules_of(f"{context}/controllers"):
+            source = path.read_text(encoding="utf-8")
+            for call_name in forbidden_calls:
+                if call_name in source:
+                    violations.append(f"{rel(path)} calls {call_name}()")
+    assert violations == [], "controllers must not orchestrate other contexts:\n" + "\n".join(violations)

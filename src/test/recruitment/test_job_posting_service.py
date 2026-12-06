@@ -1,11 +1,14 @@
 """Unit tests for JobPostingApplicationService with doubles."""
 
 import unittest
+from types import SimpleNamespace
 from unittest.mock import create_autospec
 
+from profiles.api import ProfilesApi
 from recruitment.application.job_posting_application_service import JobPostingApplicationService
 from recruitment.domain.job_posting import JobPosting
 from recruitment.domain.i_job_posting_repository import IJobPostingRepository
+from shared.errors import ForbiddenError, NotFoundError
 
 
 class TestJobPostingApplicationService(unittest.TestCase):
@@ -13,7 +16,13 @@ class TestJobPostingApplicationService(unittest.TestCase):
 
     def setUp(self):
         self.mock_repo = create_autospec(IJobPostingRepository, instance=True)
-        self.service = JobPostingApplicationService(job_posting_repository=self.mock_repo)
+        self.mock_profiles = create_autospec(ProfilesApi, instance=True)
+        self.company = SimpleNamespace(id=1, user_id=101, verified=True)
+        self.mock_profiles.find_company_by_user_id.return_value = self.company
+        self.service = JobPostingApplicationService(
+            job_posting_repository=self.mock_repo,
+            profiles=self.mock_profiles,
+        )
 
     def test_requires_repository_in_every_operation(self):
         service_without_repo = JobPostingApplicationService(job_posting_repository=None)
@@ -56,23 +65,51 @@ class TestJobPostingApplicationService(unittest.TestCase):
             "habilidades_requeridas": ["Python"],
             "beneficios": ["Remoto"],
         }
+        self.mock_profiles.find_company_by_user_id.return_value = SimpleNamespace(
+            id=5, user_id=105, verified=True
+        )
         saved_job_posting = JobPosting(id=1, company_id=5, title="Practicante Python")
         self.mock_repo.save.return_value = saved_job_posting
 
-        result = self.service.create_job_posting(company_id=5, data=data)
+        result = self.service.create_job_posting(user_id=105, data=data)
 
         self.assertEqual(result, saved_job_posting)
+        self.mock_profiles.find_company_by_user_id.assert_called_once_with(105)
         self.mock_repo.save.assert_called_once()
         past_job_posting = self.mock_repo.save.call_args[0][0]
         self.assertEqual(past_job_posting.company_id, 5)
         self.assertEqual(past_job_posting.title, "Practicante Python")
         self.assertEqual(past_job_posting.status, JobPosting.STATUS_DRAFT)
 
+    def test_bdd_create_job_posting_rejects_unverified_company(self):
+        # Dado un usuario con empresa no verificada
+        self.mock_profiles.find_company_by_user_id.return_value = SimpleNamespace(
+            id=5, user_id=105, verified=False
+        )
+
+        # Cuando intenta crear una convocatoria
+        with self.assertRaisesRegex(ForbiddenError, "empresa debe estar verificada"):
+            self.service.create_job_posting(user_id=105, data={"titulo": "Test"})
+
+        # Entonces no se guarda ninguna convocatoria
+        self.mock_repo.save.assert_not_called()
+
+    def test_bdd_create_job_posting_rejects_user_without_company(self):
+        # Dado un usuario sin perfil de empresa
+        self.mock_profiles.find_company_by_user_id.return_value = None
+
+        # Cuando intenta crear una convocatoria
+        with self.assertRaisesRegex(ForbiddenError, "Empresa no encontrada"):
+            self.service.create_job_posting(user_id=105, data={"titulo": "Test"})
+
+        # Entonces no se guarda ninguna convocatoria
+        self.mock_repo.save.assert_not_called()
+
     def test_publish_missing_job_posting_raises(self):
         self.mock_repo.find_by_id.return_value = None
 
         with self.assertRaises(ValueError) as ctx:
-            self.service.publish(company_id=1, job_posting_id=99)
+            self.service.publish(user_id=101, job_posting_id=99)
         self.assertIn("Convocatoria no encontrada", str(ctx.exception))
         self.mock_repo.save.assert_not_called()
 
@@ -81,7 +118,7 @@ class TestJobPostingApplicationService(unittest.TestCase):
         self.mock_repo.find_by_id.return_value = job_posting
 
         with self.assertRaises(ValueError) as ctx:
-            self.service.publish(company_id=1, job_posting_id=10)
+            self.service.publish(user_id=101, job_posting_id=10)
         self.assertIn("La convocatoria no pertenece a esta empresa", str(ctx.exception))
         self.mock_repo.save.assert_not_called()
 
@@ -90,7 +127,7 @@ class TestJobPostingApplicationService(unittest.TestCase):
         self.mock_repo.find_by_id.return_value = job_posting
         self.mock_repo.save.return_value = job_posting
 
-        result = self.service.publish(company_id=1, job_posting_id=10)
+        result = self.service.publish(user_id=101, job_posting_id=10)
 
         self.assertEqual(result.status, JobPosting.STATUS_PUBLISHED)
         self.mock_repo.find_by_id.assert_called_once_with(10)
@@ -113,7 +150,7 @@ class TestJobPostingApplicationService(unittest.TestCase):
             "habilidades_requeridas": ["FastAPI"],
             "beneficios": ["Seguro EPS"],
         }
-        result = self.service.update(company_id=1, job_posting_id=10, data=new_data)
+        result = self.service.update(user_id=101, job_posting_id=10, data=new_data)
 
         self.assertEqual(result.title, "Titulo Actualizado")
         self.assertEqual(result.description, "Desc Nueva")
@@ -125,14 +162,14 @@ class TestJobPostingApplicationService(unittest.TestCase):
         # Case 1: it does not exist
         self.mock_repo.find_by_id.return_value = None
         with self.assertRaises(ValueError) as ctx:
-            self.service.update(company_id=1, job_posting_id=99, data={})
+            self.service.update(user_id=101, job_posting_id=99, data={})
         self.assertIn("Convocatoria no encontrada", str(ctx.exception))
 
         # Case 2: it belongs to another company
         foreign_job_posting = JobPosting(id=50, company_id=999)
         self.mock_repo.find_by_id.return_value = foreign_job_posting
         with self.assertRaises(ValueError) as ctx2:
-            self.service.update(company_id=1, job_posting_id=50, data={})
+            self.service.update(user_id=101, job_posting_id=50, data={})
         self.assertIn("La convocatoria no pertenece a esta empresa", str(ctx2.exception))
 
     def test_close_and_reopen_full_flow(self):
@@ -141,12 +178,12 @@ class TestJobPostingApplicationService(unittest.TestCase):
         self.mock_repo.save.return_value = job_posting
 
         # Close
-        closed = self.service.close(company_id=1, job_posting_id=10)
+        closed = self.service.close(user_id=101, job_posting_id=10)
         self.assertEqual(closed.status, JobPosting.STATUS_CLOSED)
         self.mock_repo.save.assert_called_with(job_posting)
 
         # Reopen
-        reopened = self.service.reopen(company_id=1, job_posting_id=10)
+        reopened = self.service.reopen(user_id=101, job_posting_id=10)
         self.assertEqual(reopened.status, JobPosting.STATUS_PUBLISHED)
         self.mock_repo.save.assert_called_with(job_posting)
 
@@ -164,7 +201,7 @@ class TestJobPostingApplicationService(unittest.TestCase):
         duplicated = JobPosting(id=11, company_id=1, title="Copia de Practicante Mobile")
         self.mock_repo.save.return_value = duplicated
 
-        result = self.service.duplicate(company_id=1, job_posting_id=10)
+        result = self.service.duplicate(user_id=101, job_posting_id=10)
 
         self.assertEqual(result.id, 11)
         self.assertEqual(result.title, "Copia de Practicante Mobile")
@@ -181,7 +218,7 @@ class TestJobPostingApplicationService(unittest.TestCase):
         self.mock_repo.find_by_id.return_value = job_posting
         self.mock_repo.delete.return_value = True
 
-        deleted = self.service.delete(company_id=1, job_posting_id=10)
+        deleted = self.service.delete(user_id=101, job_posting_id=10)
 
         self.assertEqual(deleted, job_posting)
         self.mock_repo.delete.assert_called_once_with(10)
@@ -192,7 +229,7 @@ class TestJobPostingApplicationService(unittest.TestCase):
         self.mock_repo.delete.return_value = False
 
         with self.assertRaises(ValueError) as ctx:
-            self.service.delete(company_id=1, job_posting_id=10)
+            self.service.delete(user_id=101, job_posting_id=10)
         self.assertIn("Convocatoria no encontrada", str(ctx.exception))
 
     def test_search_delegates_query_and_status(self):
@@ -205,7 +242,7 @@ class TestJobPostingApplicationService(unittest.TestCase):
         self.mock_repo.search.assert_called_once_with(query="Python", status="publicada")
 
     def test_find_by_id_existing_and_missing(self):
-        job_posting = JobPosting(id=5, company_id=1)
+        job_posting = JobPosting(id=5, company_id=1, status=JobPosting.STATUS_PUBLISHED)
         self.mock_repo.find_by_id.return_value = job_posting
 
         # Existing
@@ -219,11 +256,33 @@ class TestJobPostingApplicationService(unittest.TestCase):
             self.service.find_by_id(99)
         self.assertIn("Convocatoria no encontrada", str(ctx.exception))
 
+    def test_bdd_find_by_id_draft_visible_only_to_owner(self):
+        # Dado una convocatoria en borrador de la empresa 1
+        draft = JobPosting(id=5, company_id=1, status=JobPosting.STATUS_DRAFT)
+        self.mock_repo.find_by_id.return_value = draft
+
+        # Cuando la consulta la empresa dueña
+        result = self.service.find_by_id(5, viewer_user_id=101)
+        # Entonces la obtiene correctamente
+        self.assertIs(result, draft)
+
+        # Cuando la consulta un usuario anónimo o de otra empresa
+        with self.assertRaises(NotFoundError):
+            self.service.find_by_id(5, viewer_user_id=None)
+
+        self.mock_profiles.find_company_by_user_id.return_value = SimpleNamespace(id=99)
+        with self.assertRaises(NotFoundError):
+            self.service.find_by_id(5, viewer_user_id=202)
+
     def test_list_for_company_delegates_to_repository(self):
+        self.mock_profiles.find_company_by_user_id.return_value = SimpleNamespace(
+            id=3, user_id=103, verified=True
+        )
         company_list = [JobPosting(id=1, company_id=3)]
         self.mock_repo.find_by_company_id.return_value = company_list
 
-        result = self.service.list_for_company(company_id=3)
+        result = self.service.list_for_company(user_id=103)
 
         self.assertEqual(result, company_list)
+        self.mock_profiles.find_company_by_user_id.assert_called_once_with(103)
         self.mock_repo.find_by_company_id.assert_called_once_with(3)
