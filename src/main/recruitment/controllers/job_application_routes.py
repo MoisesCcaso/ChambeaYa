@@ -1,7 +1,7 @@
 from flask import Blueprint, jsonify, session
 
 from bootstrap.dependencies import container
-from shared.http_messages import NOT_AUTHENTICATED
+from recruitment.messages import NOT_AUTHENTICATED
 
 
 job_application_bp = Blueprint("postulacion", __name__, url_prefix="/postulaciones")

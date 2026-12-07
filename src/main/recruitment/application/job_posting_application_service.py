@@ -1,9 +1,8 @@
 from recruitment.application.dtos import JobPostingCommand
 from recruitment.domain.job_posting import JobPosting
 from recruitment.domain.job_posting_factory import JobPostingFactory
-from shared.error_messages import JOB_POSTING_NOT_FOUND
 from shared.errors import ForbiddenError, NotFoundError
-from shared.http_messages import COMPANY_NOT_FOUND
+from recruitment.messages import COMPANY_NOT_FOUND, JOB_POSTING_NOT_FOUND
 
 class JobPostingApplicationService:
     def __init__(self, job_posting_repository=None, job_posting_factory=None, profiles=None):

@@ -1,7 +1,7 @@
 from flask import Blueprint, jsonify, session
 
 from bootstrap.dependencies import container
-from shared.http_messages import NOT_AUTHENTICATED
+from matching.messages import NOT_AUTHENTICATED
 
 
 matching_bp = Blueprint("matching", __name__, url_prefix="/matching")

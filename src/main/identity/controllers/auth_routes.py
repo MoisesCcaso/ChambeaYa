@@ -2,7 +2,7 @@ from flask import Blueprint, current_app, jsonify, request, session
 from flask_wtf.csrf import generate_csrf
 
 from bootstrap.dependencies import container
-from shared.http_messages import NOT_AUTHENTICATED
+from identity.messages import NOT_AUTHENTICATED
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/auth")
 

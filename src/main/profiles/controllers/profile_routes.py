@@ -1,7 +1,7 @@
 from flask import Blueprint, jsonify, request, session
 
 from bootstrap.dependencies import container
-from shared.http_messages import NOT_AUTHENTICATED
+from profiles.messages import NOT_AUTHENTICATED
 
 
 profile_bp = Blueprint("perfil", __name__, url_prefix="/perfil")

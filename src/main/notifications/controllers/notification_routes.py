@@ -1,7 +1,7 @@
 from flask import Blueprint, jsonify, session
 
 from bootstrap.dependencies import container
-from shared.http_messages import NOT_AUTHENTICATED
+from notifications.messages import NOT_AUTHENTICATED
 
 
 # Blueprint name, URLs and JSON keys are the public API contract: they stay in Spanish.

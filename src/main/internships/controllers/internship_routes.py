@@ -12,7 +12,7 @@ from flask import (
 from werkzeug.utils import secure_filename
 
 from bootstrap.dependencies import container
-from shared.http_messages import NOT_AUTHENTICATED
+from internships.messages import NOT_AUTHENTICATED
 
 
 internship_bp = Blueprint("practica", __name__, url_prefix="/practicas")

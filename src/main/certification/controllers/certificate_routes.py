@@ -7,7 +7,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
 from bootstrap.dependencies import container
-from shared.http_messages import NOT_AUTHENTICATED, CERTIFICATE_NOT_FOUND
+from certification.messages import CERTIFICATE_NOT_FOUND, NOT_AUTHENTICATED
 
 
 certificate_bp = Blueprint("certificado", __name__, url_prefix="/certificados")
