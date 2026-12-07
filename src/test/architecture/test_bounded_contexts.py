@@ -174,3 +174,16 @@ def test_controllers_do_not_call_profiles_or_notifications_apis():
                 if call_name in source:
                     violations.append(f"{rel(path)} calls {call_name}()")
     assert violations == [], "controllers must not orchestrate other contexts:\n" + "\n".join(violations)
+
+
+def test_controllers_do_not_call_repositories():
+    import re
+
+    violations = []
+    for context in CONTEXTS:
+        for path in modules_of(f"{context}/controllers"):
+            source = path.read_text(encoding="utf-8")
+            matches = re.findall(r"get_[a-z_]+_repository\s*\(", source)
+            for match in matches:
+                violations.append(f"{rel(path)} calls {match})")
+    assert violations == [], "controllers must not access repositories directly:\n" + "\n".join(violations)

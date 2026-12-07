@@ -1,10 +1,6 @@
-from io import BytesIO
 from urllib.parse import quote
 
-import qrcode
 from flask import Blueprint, current_app, jsonify, send_file, g
-from reportlab.lib.pagesizes import A4
-from reportlab.pdfgen import canvas
 
 from bootstrap.auth import auth_required
 from bootstrap.dependencies import container
@@ -89,30 +85,10 @@ def download_certificate_pdf(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
-    container.get_internships_api().get_for_user(user_id, internship_id)
-    certificate = container.get_certificate_repository().find_by_internship_id(internship_id)
-    if certificate is None or certificate.document is None:
-        return jsonify({"error": CERTIFICATE_NOT_FOUND}), 404
-    if not certificate.verify_integrity(certificate.document.content):
-        return jsonify({"error": "El certificado perdió su integridad"}), 409
 
-    buffer = BytesIO()
-    pdf = canvas.Canvas(buffer, pagesize=A4)
-    width, height = A4
-    pdf.setTitle(f"Certificado de práctica {internship_id}")
-    pdf.setFont("Helvetica-Bold", 20)
-    pdf.drawCentredString(width / 2, height - 120, "CERTIFICADO DE PRÁCTICAS")
-    pdf.setFont("Helvetica", 12)
-    text = pdf.beginText(72, height - 190)
-    for line in (certificate.document.content or "").splitlines() or [""]:
-        text.textLine(line)
-    text.textLine("")
-    text.textLine(f"Código de verificación: {certificate.qr_code.value}")
-    pdf.drawText(text)
-    pdf.save()
-    buffer.seek(0)
+    pdf_buffer = build_certification_service().download_pdf(user_id, internship_id)
     return send_file(
-        buffer,
+        pdf_buffer,
         mimetype="application/pdf",
         as_attachment=True,
         download_name=f"certificado-practica-{internship_id}.pdf",
@@ -121,12 +97,7 @@ def download_certificate_pdf(internship_id):
 
 @certificate_bp.get("/<qr_code_value>/qr")
 def download_certificate_qr(qr_code_value):
-    certificate = container.get_certificate_repository().find_by_code(qr_code_value)
-    if certificate is None or certificate.qr_code is None:
-        return jsonify({"error": CERTIFICATE_NOT_FOUND}), 404
-
-    buffer = BytesIO()
-    image = qrcode.make(build_verification_url(qr_code_value))
-    image.save(buffer, format="PNG")
-    buffer.seek(0)
-    return send_file(buffer, mimetype="image/png")
+    qr_buffer = build_certification_service().qr_image(
+        qr_code_value, build_verification_url(qr_code_value)
+    )
+    return send_file(qr_buffer, mimetype="image/png")

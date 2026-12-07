@@ -8,13 +8,16 @@ from unittest.mock import create_autospec
 
 from certification.application.certification_application_service import CertificationApplicationService
 from certification.domain.certificate import Certificate
+from certification.domain.i_certificate_renderer import ICertificateRenderer
 from certification.domain.i_certificate_repository import ICertificateRepository
+from certification.domain.pdf_file import PdfFile
+from certification.domain.qr_code import QrCode
 from recruitment.api import RecruitmentApi
 from profiles.api import ProfilesApi
 from internships.domain.evaluation import Evaluation
 from internships.api import InternshipsApi
 from internships.domain.internship import Internship
-from shared.errors import ForbiddenError
+from shared.errors import ConflictError, ForbiddenError, NotFoundError
 
 COMPANY_USER_ID = 100
 COMPANY_ID = 10
@@ -27,11 +30,13 @@ class TestCertificationService(unittest.TestCase):
         self.internships = create_autospec(InternshipsApi, instance=True)
         self.recruitment = create_autospec(RecruitmentApi, instance=True)
         self.profiles = create_autospec(ProfilesApi, instance=True)
+        self.renderer = create_autospec(ICertificateRenderer, instance=True)
         self.service = CertificationApplicationService(
             certificate_repository=self.certificates,
             internships=self.internships,
             recruitment=self.recruitment,
             profiles=self.profiles,
+            renderer=self.renderer,
         )
 
         self.internship = Internship(
@@ -202,6 +207,84 @@ class TestCertificationService(unittest.TestCase):
         )
         with self.assertRaises(RuntimeError):
             service.find_by_internship_id(INTERNSHIP_ID)
+
+    # ---- BDD: download_pdf & qr_image ----
+    def test_bdd_download_pdf_verifies_access_integrity_and_renders(self):
+        # Dado un usuario autorizado y un certificado íntegro con documento PDF
+        doc = PdfFile.create("Contenido oficial del certificado", f"/certificados/practica/{INTERNSHIP_ID}/pdf")
+        certificate = Certificate(
+            id=1,
+            internship_id=INTERNSHIP_ID,
+            qr_code=QrCode(value="CERT-7-abc", verification_url="/verificar/CERT-7-abc", integrity_hash="h"),
+            document=doc,
+        )
+        self.certificates.find_by_internship_id.return_value = certificate
+        self.renderer.render_pdf.return_value = b"%PDF-rendered"
+
+        # Cuando descarga el PDF del certificado
+        result = self.service.download_pdf(user_id=10, internship_id=INTERNSHIP_ID)
+
+        # Entonces valida acceso a la práctica, verifica integridad y delega al renderer
+        self.internships.get_for_user.assert_called_once_with(10, INTERNSHIP_ID)
+        self.certificates.find_by_internship_id.assert_called_once_with(INTERNSHIP_ID)
+        self.renderer.render_pdf.assert_called_once_with(certificate)
+        self.assertEqual(b"%PDF-rendered", result)
+
+    def test_bdd_download_pdf_raises_not_found_when_missing(self):
+        # Dado que no existe certificado emitido para la práctica
+        self.certificates.find_by_internship_id.return_value = None
+
+        # Cuando intenta descargar el PDF
+        with self.assertRaisesRegex(NotFoundError, "Certificado no encontrado"):
+            self.service.download_pdf(user_id=10, internship_id=INTERNSHIP_ID)
+
+        # Entonces no se invoca el renderer
+        self.renderer.render_pdf.assert_not_called()
+
+    def test_bdd_download_pdf_raises_conflict_when_integrity_fails(self):
+        # Dado un certificado cuyo contenido fue alterado
+        doc = PdfFile.create("Contenido original", f"/certificados/practica/{INTERNSHIP_ID}/pdf")
+        doc.content = "Contenido adulterado"
+        certificate = Certificate(id=1, internship_id=INTERNSHIP_ID, document=doc)
+        self.certificates.find_by_internship_id.return_value = certificate
+
+        # Cuando intenta descargar el PDF
+        with self.assertRaisesRegex(ConflictError, "perdió su integridad"):
+            self.service.download_pdf(user_id=10, internship_id=INTERNSHIP_ID)
+
+        # Entonces rechaza la descarga y no renderiza
+        self.renderer.render_pdf.assert_not_called()
+
+    def test_bdd_qr_image_renders_when_certificate_exists(self):
+        # Dado un certificado válido con código QR
+        certificate = Certificate(
+            id=1,
+            internship_id=INTERNSHIP_ID,
+            qr_code=QrCode(value="CERT-7-abc", verification_url="/verificar/CERT-7-abc", integrity_hash="h"),
+        )
+        self.certificates.find_by_code.return_value = certificate
+        self.renderer.render_qr.return_value = b"\x89PNG-rendered"
+
+        # Cuando solicita la imagen QR
+        result = self.service.qr_image("CERT-7-abc", "http://cliente.test/verificar-certificado?codigo=CERT-7-abc")
+
+        # Entonces consulta por código y delega al renderer
+        self.certificates.find_by_code.assert_called_once_with("CERT-7-abc")
+        self.renderer.render_qr.assert_called_once_with(
+            "http://cliente.test/verificar-certificado?codigo=CERT-7-abc"
+        )
+        self.assertEqual(b"\x89PNG-rendered", result)
+
+    def test_bdd_qr_image_raises_not_found_when_missing(self):
+        # Dado un código QR inexistente
+        self.certificates.find_by_code.return_value = None
+
+        # Cuando solicita la imagen QR
+        with self.assertRaisesRegex(NotFoundError, "Certificado no encontrado"):
+            self.service.qr_image("NO-EXISTE", "http://cliente.test/verificar-certificado?codigo=NO-EXISTE")
+
+        # Entonces no se invoca el renderer
+        self.renderer.render_qr.assert_not_called()
 
 
 if __name__ == "__main__":
