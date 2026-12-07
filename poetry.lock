@@ -573,6 +573,21 @@ flask = ">=2.2.5"
 sqlalchemy = ">=2.0.16"
 
 [[package]]
+name = "flask-swagger-ui"
+version = "5.36.0"
+description = "Swagger UI blueprint for Flask"
+optional = false
+python-versions = ">=3.8"
+groups = ["main"]
+files = [
+    {file = "flask_swagger_ui-5.36.0-py3-none-any.whl", hash = "sha256:61ec694628179675ed701d039ce7879d8e43bf8091cb610fd72cf17e1482bdb7"},
+    {file = "flask_swagger_ui-5.36.0.tar.gz", hash = "sha256:e27b17852ab58beafadd91387db7ee074ddad14ac03e65d74c5990705783b52a"},
+]
+
+[package.dependencies]
+flask = "*"
+
+[[package]]
 name = "flask-wtf"
 version = "1.3.0"
 description = "Form rendering, validation, and CSRF protection for Flask with WTForms."
@@ -1527,4 +1542,4 @@ email = ["email-validator (>=2.0)"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<4.0"
-content-hash = "705c2774b28d16d84a34793ef26dad7372d51ba32d40176ed5dea2ef7306bcb4"
+content-hash = "3d1f2a1c605b49c0073d73d1b8edd070a4aa7a221ba635cf1ebe30edb0a1ad63"
