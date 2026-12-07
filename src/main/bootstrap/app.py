@@ -15,6 +15,8 @@ from shared.database import db, migrate
 def create_app(config_name=None):
     project_root = Path(__file__).resolve().parents[3]
     instance_path = project_root / "instance"
+    # The API authenticates with explicit Bearer JWT headers, not browser cookies or sessions.
+    # CSRF middleware belongs to the separate browser client, which enables it in client.app.
     app = Flask(
         __name__,
         instance_path=str(instance_path),
