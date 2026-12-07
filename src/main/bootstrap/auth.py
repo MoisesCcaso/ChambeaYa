@@ -24,7 +24,7 @@ def create_access_token(user_id, role):
     )
 
 
-def auth_required(optional=False):
+def auth_required(view=None, *, optional=False):
     def decorate(view):
         @wraps(view)
         def wrapped(*args, **kwargs):
@@ -58,4 +58,4 @@ def auth_required(optional=False):
             return view(*args, **kwargs)
 
         return wrapped
-    return decorate
+    return decorate(view) if view is not None else decorate

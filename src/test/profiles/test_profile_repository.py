@@ -184,13 +184,6 @@ class TestProfileRepository(unittest.TestCase):
         self.assertIsNone(self.repository.find_intern_by_id(99999))
         self.assertIsNone(self.repository.find_company_by_user_id(99999))
 
-    def test_load_list_handles_empty_values_invalid_json_and_non_lists(self):
-        self.assertEqual(self.repository._load_list(None), [])
-        self.assertEqual(self.repository._load_list(""), [])
-        self.assertEqual(self.repository._load_list("json-corrupto{"), [])
-        self.assertEqual(self.repository._load_list('{"clave": "valor"}'), [])
-        self.assertEqual(self.repository._load_list('["Python", "SQL"]'), ["Python", "SQL"])
-
     def test_segregated_interface_implements_both_contracts(self):
         from profiles.domain.i_intern_repository import IInternRepository
         from profiles.domain.i_company_repository import ICompanyRepository

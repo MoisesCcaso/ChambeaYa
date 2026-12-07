@@ -26,8 +26,8 @@ class SqlAlchemyProfileRepository(IProfileRepository, IInternRepository, ICompan
         model.last_names = intern.last_names
         model.dni = intern.dni
         model.university_id_card = intern.university_id_card
-        model.skills = self._dump_list(intern.skills)
-        model.education = self._dump_list(intern.education)
+        model.skills = intern.skills or []
+        model.education = intern.education or []
         model.reputation_score = intern.reputation_score
         model.identity_verified = intern.identity_verified
 
