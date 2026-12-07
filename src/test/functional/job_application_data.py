@@ -7,8 +7,10 @@ the demo accounts. Requires the app in demo mode
 """
 
 import json
+from http.cookiejar import CookieJar
 from urllib import request
 from urllib.error import HTTPError
+from urllib.request import HTTPCookieProcessor
 
 try:
     from . import auth_data
@@ -25,11 +27,17 @@ class ApiSession:
     def __init__(self, api_url: str):
         self.api_url = api_url.rstrip("/")
         self.access_token = None
+        self.opener = request.build_opener(HTTPCookieProcessor(CookieJar()))
 
     def call(self, method: str, path: str, payload: dict | None = None):
         """Sends the request and returns ``(http_status, json_body)``."""
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
         headers = {"Content-Type": "application/json"}
+        if method.upper() in {"POST", "PUT", "PATCH", "DELETE"}:
+            with self.opener.open(
+                f"{self.api_url}/auth/csrf-token", timeout=10
+            ) as csrf_response:
+                headers["X-CSRFToken"] = json.load(csrf_response)["csrf_token"]
         if self.access_token:
             headers["Authorization"] = f"Bearer {self.access_token}"
         req = request.Request(
@@ -39,7 +47,7 @@ class ApiSession:
             method=method,
         )
         try:
-            with request.urlopen(req, timeout=10) as response:
+            with self.opener.open(req, timeout=10) as response:
                 body = json.load(response)
                 if path == "/auth/login" and response.status == 200:
                     self.access_token = body.get("access_token")

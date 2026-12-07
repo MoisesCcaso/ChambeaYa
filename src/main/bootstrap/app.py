@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 
 from flask import Flask
+from flask_wtf.csrf import CSRFProtect
 
 from config import config_by_name
 from bootstrap.cors import register_cors
@@ -15,8 +16,6 @@ from shared.database import db, migrate
 def create_app(config_name=None):
     project_root = Path(__file__).resolve().parents[3]
     instance_path = project_root / "instance"
-    # The API authenticates with explicit Bearer JWT headers, not browser cookies or sessions.
-    # CSRF middleware belongs to the separate browser client, which enables it in client.app.
     app = Flask(
         __name__,
         instance_path=str(instance_path),
@@ -35,6 +34,7 @@ def create_app(config_name=None):
     os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
 
     db.init_app(app)
+    CSRFProtect(app)
     migrations_directory = Path(__file__).resolve().parent / "migrations"
     migrate.init_app(app, db, directory=str(migrations_directory))
 

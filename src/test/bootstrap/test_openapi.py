@@ -26,7 +26,9 @@ def test_dado_el_contrato_cuando_se_consulta_autenticacion_entonces_declara_bear
     document = build_openapi_document(app, "http://localhost")
     components = document["components"]
     login = document["paths"]["/auth/login"]["post"]
+    csrf_token = document["paths"]["/auth/csrf-token"]["get"]
     profile = document["paths"]["/perfil/me"]["get"]
+    update_profile = document["paths"]["/perfil/me"]["put"]
     public_search = document["paths"]["/convocatorias"]["get"]
     optional_detail = document["paths"]["/convocatorias/{job_posting_id}"]["get"]
 
@@ -36,10 +38,18 @@ def test_dado_el_contrato_cuando_se_consulta_autenticacion_entonces_declara_bear
         "bearerFormat": "JWT",
         "description": "Pega el access_token obtenido en /auth/login.",
     }
+    assert components["securitySchemes"]["csrfToken"]["name"] == "X-CSRFToken"
+    assert csrf_token["responses"]["200"]["content"]["application/json"]["schema"]["$ref"] == (
+        "#/components/schemas/CsrfToken"
+    )
+    assert login["security"] == [{"csrfToken": []}]
     assert login["requestBody"]["content"]["application/json"]["schema"]["$ref"] == (
         "#/components/schemas/LoginRequest"
     )
     assert profile["security"] == [{"bearerAuth": []}]
+    assert update_profile["security"] == [
+        {"bearerAuth": [], "csrfToken": []}
+    ]
     assert "401" in profile["responses"]
     assert "security" not in public_search
     assert optional_detail["security"] == [{"bearerAuth": []}, {}]

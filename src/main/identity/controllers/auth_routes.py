@@ -1,4 +1,5 @@
 from flask import Blueprint, current_app, g, jsonify, request
+from flask_wtf.csrf import generate_csrf
 
 from bootstrap.auth import auth_required, create_access_token
 from bootstrap.dependencies import container
@@ -17,6 +18,11 @@ def serialize_user(user):
         "tipo": user.role,
         "estado": user.status,
     }
+
+
+@auth_bp.get("/csrf-token")
+def csrf_token():
+    return jsonify({"csrf_token": generate_csrf()}), 200
 
 
 @auth_bp.post("/register")

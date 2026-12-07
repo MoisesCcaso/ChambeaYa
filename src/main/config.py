@@ -55,7 +55,6 @@ class DevelopmentConfig(Config):
 
 class TestingConfig(Config):
     TESTING = True
-    WTF_CSRF_ENABLED = False
     SQLALCHEMY_DATABASE_URI = os.getenv("TEST_DATABASE_URL", "sqlite:///:memory:")
     EXPOSE_AUTH_TOKENS = True
     MAIL_DELIVERY_MODE = "console"

@@ -84,8 +84,8 @@ def test_common_script_calls_the_api_with_a_bearer_token():
     assert 'sessionStorage.getItem(accessTokenKey)' in common
     assert 'config.headers.Authorization = `Bearer ${token}`' in common
     assert 'sessionStorage.setItem(accessTokenKey, data.access_token)' in common
-    assert 'credentials: "include"' not in common
-    assert 'X-CSRFToken' not in common
+    assert 'config.credentials = "include"' in common
+    assert 'config.headers["X-CSRFToken"] = csrfData.csrf_token' in common
     assert "window.CHAMBEAYA_API_URL" in common
 
 

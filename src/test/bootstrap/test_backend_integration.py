@@ -17,6 +17,10 @@ class AuthenticatedTestClient(FlaskClient):
 
     def open(self, *args, **kwargs):
         headers = kwargs.setdefault("headers", {})
+        method = kwargs.get("method", "GET").upper()
+        if method in {"POST", "PUT", "PATCH", "DELETE"} and "X-CSRFToken" not in headers:
+            csrf_response = super().open("/auth/csrf-token", method="GET")
+            headers["X-CSRFToken"] = csrf_response.get_json()["csrf_token"]
         if self.access_token:
             headers.setdefault("Authorization", f"Bearer {self.access_token}")
         response = super().open(*args, **kwargs)

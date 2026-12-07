@@ -8,8 +8,10 @@ configuration, in ``development`` without SMTP and in ``testing``).
 
 import json
 import uuid
+from http.cookiejar import CookieJar
 from urllib import request
 from urllib.error import HTTPError
+from urllib.request import HTTPCookieProcessor
 
 VALID_PASSWORD = "Abcd1234"
 
@@ -21,14 +23,20 @@ def unique_email() -> str:
 
 def _post(api_url: str, path: str, payload: dict) -> dict:
     """Sends a JSON POST to the API and returns the decoded body."""
+    opener = request.build_opener(HTTPCookieProcessor(CookieJar()))
+    with opener.open(f"{api_url.rstrip('/')}/auth/csrf-token", timeout=10) as response:
+        csrf_token = json.load(response)["csrf_token"]
     req = request.Request(
         f"{api_url.rstrip('/')}{path}",
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "X-CSRFToken": csrf_token,
+        },
         method="POST",
     )
     try:
-        with request.urlopen(req, timeout=10) as response:
+        with opener.open(req, timeout=10) as response:
             return json.load(response)
     except HTTPError as error:
         detail = error.read().decode("utf-8", errors="replace")

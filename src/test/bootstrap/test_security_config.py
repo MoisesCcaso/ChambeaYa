@@ -24,8 +24,17 @@ class StatelessApiAuthenticationTest(unittest.TestCase):
             db.session.remove()
             db.drop_all()
 
-    def test_api_post_does_not_require_csrf_token(self):
+    def test_api_post_requires_csrf_token(self):
         response = self.client.post("/auth/login", json={"email": "a@b.com", "password": "x"})
+        self.assertEqual(400, response.status_code)
+
+    def test_api_post_with_csrf_token_reaches_the_route(self):
+        token = self.client.get("/auth/csrf-token").get_json()["csrf_token"]
+        response = self.client.post(
+            "/auth/login",
+            json={"email": "a@b.com", "password": "x"},
+            headers={"X-CSRFToken": token},
+        )
         self.assertEqual(401, response.status_code)
         self.assertEqual({"error": "Credenciales inválidas"}, response.get_json())
 
@@ -33,8 +42,10 @@ class StatelessApiAuthenticationTest(unittest.TestCase):
         response = self.client.get("/perfil/me")
         self.assertEqual(401, response.status_code)
 
-    def test_api_does_not_expose_a_csrf_token_route(self):
-        self.assertEqual(404, self.client.get("/auth/csrf-token").status_code)
+    def test_api_exposes_a_csrf_token_for_state_changing_requests(self):
+        response = self.client.get("/auth/csrf-token")
+        self.assertEqual(200, response.status_code)
+        self.assertTrue(response.get_json()["csrf_token"])
 
     def test_get_does_not_require_a_token(self):
         self.assertEqual(200, self.client.get("/convocatorias").status_code)

@@ -34,8 +34,21 @@
             ...options,
         };
         config.headers = { ...config.headers };
+        config.credentials = "include";
         const token = sessionStorage.getItem(accessTokenKey);
         if (token) config.headers.Authorization = `Bearer ${token}`;
+
+        const method = String(config.method || "GET").toUpperCase();
+        if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
+            const csrfResponse = await fetch(apiUrl("/auth/csrf-token"), {
+                credentials: "include",
+            });
+            const csrfData = await csrfResponse.json();
+            if (!csrfResponse.ok || !csrfData.csrf_token) {
+                throw new Error("No se pudo validar la protección CSRF.");
+            }
+            config.headers["X-CSRFToken"] = csrfData.csrf_token;
+        }
 
         if (config.body && !(config.body instanceof FormData) && typeof config.body !== "string") {
             config.headers["Content-Type"] = "application/json";

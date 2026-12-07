@@ -21,7 +21,7 @@ def create_app(overrides=None):
         DEMO_PASSWORD=os.getenv("DEMO_PASSWORD"),
     )
     app.config.update(overrides or {})
-    # The client only serves GET views; writes go to the stateless API with a Bearer JWT.
+    # The client only serves GET views; writes use the API with Bearer JWT and CSRF tokens.
     # Keep CSRF protection enabled here for any unsafe client route added in the future.
     CSRFProtect(app)
     app.register_blueprint(web_bp)

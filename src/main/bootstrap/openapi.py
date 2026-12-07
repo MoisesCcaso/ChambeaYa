@@ -374,6 +374,12 @@ SCHEMAS = {
         },
         "additionalProperties": False,
     },
+    "CsrfToken": {
+        "type": "object",
+        "required": ["csrf_token"],
+        "properties": {"csrf_token": _property("string")},
+        "additionalProperties": False,
+    },
     "DeletedJobPosting": {
         "type": "object",
         "required": ["id", "mensaje"],
@@ -502,6 +508,8 @@ def _contract(summary, response, *, description, status=200, request_body=None,
 
 
 OPERATIONS = {
+    "auth.csrf_token": _contract("Obtener token CSRF", "CsrfToken",
+        description="Devuelve un token CSRF que debe enviarse en X-CSRFToken para cada solicitud que modifique datos.", errors=()),
     "auth.register": _contract("Registrar usuario", "User", status=201,
         request_body="RegisterRequest", description="Crea una cuenta pendiente de activación.", errors=(400, 409, 503)),
     "auth.login": _contract("Iniciar sesión", "AuthenticatedUser", request_body="LoginRequest",
@@ -796,10 +804,23 @@ def build_openapi_document(app, server_url):
                 ]
             if contract["request_body"]:
                 operation["requestBody"] = _request_body(contract["request_body"])
+            if method in {"post", "put", "patch", "delete"}:
+                operation["responses"].setdefault(
+                    "400",
+                    _response("El token CSRF falta o no es válido.", "Error"),
+                )
+            security = []
             if contract["protected"]:
-                operation["security"] = [{"bearerAuth": []}]
+                security.append({"bearerAuth": []})
             elif contract["optional_auth"]:
-                operation["security"] = [{"bearerAuth": []}, {}]
+                security.extend(({"bearerAuth": []}, {}))
+            if method in {"post", "put", "patch", "delete"}:
+                for requirement in security:
+                    requirement["csrfToken"] = []
+                if not security:
+                    security.append({"csrfToken": []})
+            if security:
+                operation["security"] = security
             for error_status in contract["errors"]:
                 error_schema = _response(
                     _error_description(error_status),
@@ -842,7 +863,13 @@ def build_openapi_document(app, server_url):
                     "scheme": "bearer",
                     "bearerFormat": "JWT",
                     "description": "Pega el access_token obtenido en /auth/login.",
-                }
+                },
+                "csrfToken": {
+                    "type": "apiKey",
+                    "in": "header",
+                    "name": "X-CSRFToken",
+                    "description": "Obtener mediante GET /auth/csrf-token. La cookie de sesión debe conservarse.",
+                },
             },
             "schemas": schemas,
         },
