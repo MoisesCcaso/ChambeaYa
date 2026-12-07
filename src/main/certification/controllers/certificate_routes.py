@@ -2,10 +2,11 @@ from io import BytesIO
 from urllib.parse import quote
 
 import qrcode
-from flask import Blueprint, current_app, jsonify, send_file, session
+from flask import Blueprint, current_app, jsonify, send_file, g
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
+from bootstrap.auth import auth_required
 from bootstrap.dependencies import container
 from certification.messages import CERTIFICATE_NOT_FOUND, NOT_AUTHENTICATED
 
@@ -44,10 +45,11 @@ def serialize_certificate(certificate):
 
 
 def get_authenticated_user_id():
-    return session.get("usuario_id")
+    return g.usuario_id
 
 
 @certificate_bp.post("/<int:internship_id>/emitir")
+@auth_required
 def issue_certificate_route(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -68,6 +70,7 @@ def verify_certificate_route(qr_code_value):
 
 
 @certificate_bp.get("/practica/<int:internship_id>")
+@auth_required
 def get_certificate_by_internship(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -81,6 +84,7 @@ def get_certificate_by_internship(internship_id):
 
 
 @certificate_bp.get("/practica/<int:internship_id>/pdf")
+@auth_required
 def download_certificate_pdf(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:

@@ -1,4 +1,4 @@
-"""CORS: only the client origin gets credentialed access to the API."""
+"""CORS: the client origin can send bearer authorization to the API."""
 
 import pytest
 
@@ -14,12 +14,12 @@ def client():
     return app.test_client()
 
 
-def test_allowed_origin_gets_credentialed_cors_headers(client):
+def test_allowed_origin_gets_bearer_cors_headers(client):
     response = client.get("/health", headers={"Origin": CLIENT})
 
     assert response.headers["Access-Control-Allow-Origin"] == CLIENT
-    assert response.headers["Access-Control-Allow-Credentials"] == "true"
-    assert "X-CSRFToken" in response.headers["Access-Control-Allow-Headers"]
+    assert "Authorization" in response.headers["Access-Control-Allow-Headers"]
+    assert "Access-Control-Allow-Credentials" not in response.headers
     assert "Origin" in response.headers["Vary"]
 
 
@@ -37,7 +37,7 @@ def test_preflight_for_a_write_is_answered_with_200(client):
         headers={
             "Origin": CLIENT,
             "Access-Control-Request-Method": "POST",
-            "Access-Control-Request-Headers": "Content-Type, X-CSRFToken",
+            "Access-Control-Request-Headers": "Content-Type, Authorization",
         },
     )
 

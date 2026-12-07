@@ -7,10 +7,11 @@ from flask import (
     jsonify,
     request,
     send_from_directory,
-    session,
+    g,
 )
 from werkzeug.utils import secure_filename
 
+from bootstrap.auth import auth_required
 from bootstrap.dependencies import container
 from internships.messages import NOT_AUTHENTICATED
 
@@ -57,10 +58,11 @@ def serialize_evaluation(evaluation):
 
 
 def get_authenticated_user_id():
-    return session.get("usuario_id")
+    return g.usuario_id
 
 
 @internship_bp.post("")
+@auth_required
 def start_internship():
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -72,6 +74,7 @@ def start_internship():
 
 
 @internship_bp.get("")
+@auth_required
 def list_internships():
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -81,6 +84,7 @@ def list_internships():
 
 
 @internship_bp.get("/<int:internship_id>")
+@auth_required
 def get_internship(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -90,6 +94,7 @@ def get_internship(internship_id):
 
 
 @internship_bp.post("/<int:internship_id>/evaluar")
+@auth_required
 def register_evaluation(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -102,6 +107,7 @@ def register_evaluation(internship_id):
 
 
 @internship_bp.post("/<int:internship_id>/entregables")
+@auth_required
 def upload_deliverable(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -136,6 +142,7 @@ def upload_deliverable(internship_id):
 
 
 @internship_bp.get("/<int:internship_id>/entregables")
+@auth_required
 def get_deliverables_history(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -147,6 +154,7 @@ def get_deliverables_history(internship_id):
 
 
 @internship_bp.get("/<int:internship_id>/evaluaciones")
+@auth_required
 def get_evaluations_history(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -160,6 +168,7 @@ def get_evaluations_history(internship_id):
 @internship_bp.delete(
     "/<int:internship_id>/entregables/<int:deliverable_id>"
 )
+@auth_required
 def delete_deliverable(internship_id, deliverable_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -183,6 +192,7 @@ def delete_deliverable(internship_id, deliverable_id):
 @internship_bp.delete(
     "/<int:internship_id>/evaluaciones/<int:evaluation_id>"
 )
+@auth_required
 def delete_evaluation(internship_id, evaluation_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -196,6 +206,7 @@ def delete_evaluation(internship_id, evaluation_id):
 @internship_bp.get(
     "/<int:internship_id>/entregables/<int:deliverable_id>/archivo"
 )
+@auth_required
 def download_deliverable(internship_id, deliverable_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -217,6 +228,7 @@ def download_deliverable(internship_id, deliverable_id):
 
 
 @internship_bp.post("/<int:internship_id>/finalizar")
+@auth_required
 def finish_internship(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:

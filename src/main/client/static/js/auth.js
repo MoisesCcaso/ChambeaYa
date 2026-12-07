@@ -7,7 +7,7 @@
 
     const mode = box.dataset.authMode;
     if (mode === "login" || mode === "register") {
-        // With an open session there is nothing to do here: go to the app (the server used to redirect).
+        // With a valid access token there is nothing to do here: go to the app.
         Chambea.api("/auth/me").then(() => window.location.assign("/app"), () => {});
     }
     const feedback = document.getElementById("form-feedback");

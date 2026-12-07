@@ -1,8 +1,7 @@
-from flask import Blueprint, current_app, jsonify, request, session
-from flask_wtf.csrf import generate_csrf
+from flask import Blueprint, current_app, g, jsonify, request
 
+from bootstrap.auth import auth_required, create_access_token
 from bootstrap.dependencies import container
-from identity.messages import NOT_AUTHENTICATED
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/auth")
 
@@ -18,12 +17,6 @@ def serialize_user(user):
         "tipo": user.role,
         "estado": user.status,
     }
-
-
-@auth_bp.get("/csrf-token")
-def csrf_token():
-    """Gives API clients the token to send in the X-CSRFToken header."""
-    return jsonify({"csrf_token": generate_csrf()}), 200
 
 
 @auth_bp.post("/register")
@@ -50,9 +43,9 @@ def login():
         password=payload.get("password"),
     )
 
-    session.clear()
-    session["usuario_id"] = user.id
-    return jsonify(serialize_user(user)), 200
+    data = serialize_user(user)
+    data["access_token"] = create_access_token(user.id, user.role)
+    return jsonify(data), 200
 
 
 @auth_bp.post("/activate")
@@ -104,19 +97,14 @@ def reset_password():
 
 @auth_bp.post("/logout")
 def logout():
-    session.pop("usuario_id", None)
     return jsonify({"status": "ok"})
 
 
 @auth_bp.get("/me")
+@auth_required
 def me():
-    user_id = session.get("usuario_id")
-    if user_id is None:
-        return jsonify({"error": NOT_AUTHENTICATED}), 401
-
-    user = build_user_service().find_by_id(user_id)
+    user = build_user_service().find_by_id(g.usuario_id)
     if user is None:
-        session.pop("usuario_id", None)
         return jsonify({"error": "Usuario no encontrado"}), 404
 
     return jsonify(serialize_user(user)), 200

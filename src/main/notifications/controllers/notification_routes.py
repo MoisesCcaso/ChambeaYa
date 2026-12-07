@@ -1,5 +1,6 @@
-from flask import Blueprint, jsonify, session
+from flask import Blueprint, jsonify, g
 
+from bootstrap.auth import auth_required
 from bootstrap.dependencies import container
 from notifications.messages import NOT_AUTHENTICATED
 
@@ -25,10 +26,11 @@ def serialize_notification(notification):
 
 
 def get_authenticated_user_id():
-    return session.get("usuario_id")
+    return g.usuario_id
 
 
 @notification_bp.get("")
+@auth_required
 def list_notifications():
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -40,6 +42,7 @@ def list_notifications():
 
 
 @notification_bp.get("/no-leidas")
+@auth_required
 def count_unread():
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -51,6 +54,7 @@ def count_unread():
 
 
 @notification_bp.put("/<int:notification_id>/leer")
+@auth_required
 def mark_as_read(notification_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -62,6 +66,7 @@ def mark_as_read(notification_id):
 
 
 @notification_bp.put("/leer-todas")
+@auth_required
 def mark_all_as_read():
     user_id = get_authenticated_user_id()
     if user_id is None:

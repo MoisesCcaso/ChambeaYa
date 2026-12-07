@@ -10,7 +10,7 @@
     };
     const iconSprite = "/static/icons.svg";
     const apiBase = String(window.CHAMBEAYA_API_URL || "").replace(/\/$/, "");
-    let csrfToken = null;
+    const accessTokenKey = "chambeaya.access_token";
 
     function escapeHTML(value) {
         return String(value ?? "").replace(/[&<>"']/g, (char) => escapeMap[char]);
@@ -28,26 +28,14 @@
         return value.startsWith("/") ? `${apiBase}${value}` : value;
     }
 
-    // The token lives in the API session: it is fetched once and renewed when the session changes.
-    async function getCsrfToken() {
-        if (!csrfToken) {
-            const response = await fetch(apiUrl("/auth/csrf-token"), { credentials: "include" });
-            csrfToken = (await response.json()).csrf_token;
-        }
-        return csrfToken;
-    }
-
     async function api(path, options = {}) {
         const config = {
-            credentials: "include",
             headers: {},
             ...options,
         };
-
-        const method = (config.method || "GET").toUpperCase();
-        if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
-            config.headers["X-CSRFToken"] = await getCsrfToken();
-        }
+        config.headers = { ...config.headers };
+        const token = sessionStorage.getItem(accessTokenKey);
+        if (token) config.headers.Authorization = `Bearer ${token}`;
 
         if (config.body && !(config.body instanceof FormData) && typeof config.body !== "string") {
             config.headers["Content-Type"] = "application/json";
@@ -55,13 +43,16 @@
         }
 
         const response = await fetch(apiUrl(path), config);
-        if (path === "/auth/login" || path === "/auth/logout") {
-            csrfToken = null;
-        }
         const contentType = response.headers.get("content-type") || "";
         const data = contentType.includes("application/json")
             ? await response.json()
             : await response.text();
+
+        if (path === "/auth/login" && response.ok && data.access_token) {
+            sessionStorage.setItem(accessTokenKey, data.access_token);
+        } else if (path === "/auth/logout" || response.status === 401) {
+            sessionStorage.removeItem(accessTokenKey);
+        }
 
         if (!response.ok) {
             const error = new Error(data?.error || "No se pudo completar la operación.");

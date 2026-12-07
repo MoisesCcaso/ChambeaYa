@@ -1,5 +1,6 @@
-from flask import Blueprint, jsonify, session
+from flask import Blueprint, jsonify, g
 
+from bootstrap.auth import auth_required
 from bootstrap.dependencies import container
 from recruitment.messages import NOT_AUTHENTICATED
 
@@ -53,10 +54,11 @@ def serialize_candidate(job_application, intern, internship):
 
 
 def get_authenticated_user_id():
-    return session.get("usuario_id")
+    return g.usuario_id
 
 
 @job_application_bp.post("/convocatorias/<int:job_posting_id>")
+@auth_required
 def apply_to_job_posting(job_posting_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -66,6 +68,7 @@ def apply_to_job_posting(job_posting_id):
 
 
 @job_application_bp.get("/me")
+@auth_required
 def list_my_job_applications():
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -78,6 +81,7 @@ def list_my_job_applications():
 
 
 @job_application_bp.get("/convocatorias/<int:job_posting_id>")
+@auth_required
 def list_job_posting_applications(job_posting_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -92,6 +96,7 @@ def list_job_posting_applications(job_posting_id):
 
 
 @job_application_bp.post("/<int:job_application_id>/seleccionar")
+@auth_required
 def select_job_application(job_application_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -103,6 +108,7 @@ def select_job_application(job_application_id):
 
 
 @job_application_bp.post("/<int:job_application_id>/rechazar")
+@auth_required
 def reject_job_application(job_application_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -113,6 +119,7 @@ def reject_job_application(job_application_id):
 
 
 @job_application_bp.post("/<int:job_application_id>/cancelar")
+@auth_required
 def cancel_job_application(job_application_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -124,6 +131,7 @@ def cancel_job_application(job_application_id):
 
 
 @job_application_bp.post("/<int:job_application_id>/reconsiderar")
+@auth_required
 def reconsider_job_application(job_application_id):
     user_id = get_authenticated_user_id()
     if user_id is None:

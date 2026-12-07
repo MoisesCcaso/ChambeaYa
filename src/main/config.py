@@ -15,8 +15,10 @@ def env_bool(name, default=False):
 
 
 class Config:
-    # Without SECRET_KEY outside production: a random key per process (sessions do not survive restarts).
+    # Without SECRET_KEY outside production: a random key per process.
     SECRET_KEY = os.getenv("SECRET_KEY") or secrets.token_hex(32)
+    JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY")
+    JWT_ACCESS_TOKEN_MINUTES = int(os.getenv("JWT_ACCESS_TOKEN_MINUTES", "60"))
     SQLALCHEMY_DATABASE_URI = os.getenv("DATABASE_URL", "sqlite:///chambeaya.db")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     MAX_CONTENT_LENGTH = 10 * 1024 * 1024

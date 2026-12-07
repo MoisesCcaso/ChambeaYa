@@ -1,4 +1,4 @@
-"""CSRF protection and SECRET_KEY (SonarQube hotspots S4502 and S2068)."""
+"""JWT API authentication and SECRET_KEY configuration."""
 
 import importlib
 import os
@@ -11,7 +11,7 @@ from bootstrap.app import create_app
 from shared.database import db
 
 
-class CsrfProtectionTest(unittest.TestCase):
+class StatelessApiAuthenticationTest(unittest.TestCase):
     def setUp(self):
         self.app = create_app("testing")
         self.app.config.update(SECRET_KEY="testing-secret", WTF_CSRF_ENABLED=True)
@@ -24,34 +24,17 @@ class CsrfProtectionTest(unittest.TestCase):
             db.session.remove()
             db.drop_all()
 
-    def _token(self):
-        return self.client.get("/auth/csrf-token").get_json()["csrf_token"]
-
-    def test_post_without_csrf_token_is_rejected(self):
+    def test_api_post_does_not_require_csrf_token(self):
         response = self.client.post("/auth/login", json={"email": "a@b.com", "password": "x"})
-        self.assertEqual(400, response.status_code)
-        self.assertIn("Solicitud rechazada", response.get_json()["error"])
-
-    def test_post_with_csrf_token_reaches_the_route(self):
-        response = self.client.post(
-            "/auth/login",
-            json={"email": "a@b.com", "password": "x"},
-            headers={"X-CSRFToken": self._token()},
-        )
-        self.assertEqual(401, response.status_code)
-
-    def test_api_client_gets_csrf_token_as_json_and_can_post(self):
-        token_response = self.client.get("/auth/csrf-token")
-        self.assertEqual(200, token_response.status_code)
-        token = token_response.get_json()["csrf_token"]
-
-        response = self.client.post(
-            "/auth/login",
-            json={"email": "a@b.com", "password": "x"},
-            headers={"X-CSRFToken": token},
-        )
         self.assertEqual(401, response.status_code)
         self.assertEqual({"error": "Credenciales inválidas"}, response.get_json())
+
+    def test_protected_route_requires_a_bearer_token(self):
+        response = self.client.get("/perfil/me")
+        self.assertEqual(401, response.status_code)
+
+    def test_api_does_not_expose_a_csrf_token_route(self):
+        self.assertEqual(404, self.client.get("/auth/csrf-token").status_code)
 
     def test_get_does_not_require_a_token(self):
         self.assertEqual(200, self.client.get("/convocatorias").status_code)

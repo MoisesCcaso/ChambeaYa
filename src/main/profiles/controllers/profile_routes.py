@@ -1,5 +1,6 @@
-from flask import Blueprint, jsonify, request, session
+from flask import Blueprint, jsonify, request, g
 
+from bootstrap.auth import auth_required
 from bootstrap.dependencies import container
 from profiles.messages import NOT_AUTHENTICATED
 
@@ -41,10 +42,11 @@ def serialize_company(company):
 
 
 def get_authenticated_user_id():
-    return session.get("usuario_id")
+    return g.usuario_id
 
 
 @profile_bp.get("/me")
+@auth_required
 def get_my_profile():
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -68,6 +70,7 @@ def get_my_profile():
 
 
 @profile_bp.put("/me")
+@auth_required
 def update_my_profile():
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -79,6 +82,7 @@ def update_my_profile():
     return jsonify(data), 200
 
 @profile_bp.put("/me/empresa")
+@auth_required
 def update_my_company():
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -90,6 +94,7 @@ def update_my_company():
     return jsonify(data), 200
 
 @profile_bp.post("/me/habilidades")
+@auth_required
 def add_my_skill():
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -103,6 +108,7 @@ def add_my_skill():
 
 
 @profile_bp.post("/me/formacion")
+@auth_required
 def add_my_education():
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -116,6 +122,7 @@ def add_my_education():
 
 
 @profile_bp.post("/me/identidad")
+@auth_required
 def verify_my_identity():
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -133,6 +140,7 @@ def verify_my_identity():
 
 
 @profile_bp.get("/me/reputacion")
+@auth_required
 def get_my_reputation():
     user_id = get_authenticated_user_id()
     if user_id is None:
