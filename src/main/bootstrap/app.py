@@ -13,9 +13,6 @@ from bootstrap.routes import register_routes
 from bootstrap import models  # noqa: F401
 from shared.database import db, migrate
 
-csrf = CSRFProtect()
-
-
 def create_app(config_name=None):
     project_root = Path(__file__).resolve().parents[3]
     instance_path = project_root / "instance"
@@ -37,7 +34,7 @@ def create_app(config_name=None):
     os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
 
     db.init_app(app)
-    csrf.init_app(app)
+    CSRFProtect(app)
     migrations_directory = Path(__file__).resolve().parent / "migrations"
     migrate.init_app(app, db, directory=str(migrations_directory))
 

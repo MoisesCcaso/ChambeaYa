@@ -13,7 +13,7 @@ from recruitment.domain.i_job_application_repository import IJobApplicationRepos
 from recruitment.domain.job_application import JobApplication
 from profiles.api import ProfilesApi
 from internships.api import InternshipsApi
-from shared.error_messages import JOB_POSTING_NOT_FOUND
+from recruitment.messages import JOB_POSTING_NOT_FOUND
 
 
 class TestJobApplicationService(unittest.TestCase):

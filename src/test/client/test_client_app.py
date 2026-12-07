@@ -78,11 +78,14 @@ def test_app_script_keeps_its_actions_and_uses_api_links(client):
     assert script.count(b"C.apiUrl(") == 5
 
 
-def test_common_script_calls_the_api_with_credentials_and_csrf_from_the_api():
+def test_common_script_calls_the_api_with_a_bearer_token():
     common = (CLIENT_DIR / "static" / "js" / "common.js").read_text(encoding="utf-8")
 
-    assert 'credentials: "include"' in common
-    assert 'apiUrl("/auth/csrf-token")' in common
+    assert 'sessionStorage.getItem(accessTokenKey)' in common
+    assert 'config.headers.Authorization = `Bearer ${token}`' in common
+    assert 'sessionStorage.setItem(accessTokenKey, data.access_token)' in common
+    assert 'config.credentials = "include"' in common
+    assert 'config.headers["X-CSRFToken"] = csrfData.csrf_token' in common
     assert "window.CHAMBEAYA_API_URL" in common
 
 

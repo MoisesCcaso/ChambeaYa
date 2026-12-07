@@ -44,7 +44,8 @@ def test_context_only_uses_other_contexts_through_their_api(context):
             if top in CONTEXTS and top != context and module != f"{top}.api":
                 violations.append(f"{rel(path)} -> {module}")
             if top == "bootstrap" and not (
-                module == "bootstrap.dependencies" and "/controllers/" in f"/{rel(path)}"
+                module in ("bootstrap.dependencies", "bootstrap.auth")
+                and "/controllers/" in f"/{rel(path)}"
             ):
                 violations.append(f"{rel(path)} -> {module}")
     assert violations == [], "imports that cross a context boundary:\n" + "\n".join(violations)

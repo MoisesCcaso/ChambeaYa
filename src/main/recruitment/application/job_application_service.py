@@ -2,10 +2,9 @@ from typing import Final
 
 from recruitment.domain.job_posting import JobPosting
 from recruitment.domain.job_application import JobApplication
-from shared.error_messages import JOB_POSTING_NOT_FOUND, JOB_APPLICATION_NOT_FOUND
 from recruitment.application.dtos import CandidateDTO, JobApplicationDetailDTO
+from recruitment.messages import COMPANY_NOT_FOUND, JOB_APPLICATION_NOT_FOUND, JOB_POSTING_NOT_FOUND
 from shared.errors import ConflictError, ForbiddenError, NotFoundError
-from shared.http_messages import COMPANY_NOT_FOUND
 
 INTERN_PROFILE_NOT_FOUND: Final = "Perfil de practicante no encontrado"
 

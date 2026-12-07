@@ -2,9 +2,8 @@ from typing import Final
 
 from recruitment.api import JobApplication
 from internships.domain.internship import Internship
-from shared.error_messages import JOB_POSTING_NOT_FOUND, JOB_APPLICATION_NOT_FOUND
+from internships.messages import COMPANY_NOT_FOUND, JOB_APPLICATION_NOT_FOUND, JOB_POSTING_NOT_FOUND
 from shared.errors import ConflictError, ForbiddenError, NotFoundError
-from shared.http_messages import COMPANY_NOT_FOUND
 
 INTERNSHIP_NOT_FOUND: Final = "Práctica no encontrada"
 

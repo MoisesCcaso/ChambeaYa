@@ -42,6 +42,16 @@ class TestAppHtmlLabelAssociationS6853(unittest.TestCase):
         self.assertEqual(search_labels[0].get("for"), "opportunity-search")
         self.assertIn("opportunity-search", parser.input_ids)
 
+    def test_profile_tag_inputs_have_associated_labels(self):
+        parser = _LabelInputParser()
+        parser.feed(APP_HTML_PATH.read_text(encoding="utf-8"))
+
+        label_targets = {label.get("for") for label in parser.labels}
+        for input_id in ("skill-input", "education-input"):
+            with self.subTest(input_id=input_id):
+                self.assertIn(input_id, parser.input_ids)
+                self.assertIn(input_id, label_targets)
+
 
 if __name__ == "__main__":
     unittest.main()

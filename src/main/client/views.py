@@ -1,6 +1,6 @@
 from flask import Blueprint, render_template
 
-# Session-based redirects live in the JS now: the client has no access to the API session.
+# Authentication redirects live in the JS; the client has no server-side API session.
 web_bp = Blueprint("web", __name__)
 AUTH_TEMPLATE = "auth.html"
 

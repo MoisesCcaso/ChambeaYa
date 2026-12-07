@@ -192,9 +192,3 @@ class TestJobPostingRepository(unittest.TestCase):
         react_results = self.repository.search(query="React")
         self.assertEqual(len(react_results), 1)
         self.assertEqual(react_results[0].title, "Desarrollador React")
-
-    def test_load_list_edge_cases(self):
-        self.assertEqual(self.repository._load_list(None), [])
-        self.assertEqual(self.repository._load_list(""), [])
-        self.assertEqual(self.repository._load_list("no-json-valido"), [])
-        self.assertEqual(self.repository._load_list('{"objeto": "no lista"}'), [])

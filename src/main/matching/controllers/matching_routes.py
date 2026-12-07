@@ -1,7 +1,8 @@
-from flask import Blueprint, jsonify, session
+from flask import Blueprint, jsonify, g
 
+from bootstrap.auth import auth_required
 from bootstrap.dependencies import container
-from shared.http_messages import NOT_AUTHENTICATED
+from matching.messages import NOT_AUTHENTICATED
 
 
 matching_bp = Blueprint("matching", __name__, url_prefix="/matching")
@@ -28,9 +29,10 @@ def serialize_result(result):
 
 
 @matching_bp.get("/sugerencias")
+@auth_required
 def suggest_job_postings():
     """GET /matching/sugerencias — Suggested job postings for the intern."""
-    user_id = session.get("usuario_id")
+    user_id = g.usuario_id
 
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
@@ -41,9 +43,10 @@ def suggest_job_postings():
 
 
 @matching_bp.post("/calcular")
+@auth_required
 def calculate_match():
     """POST /matching/calcular — Calculate and store the intern's matches."""
-    user_id = session.get("usuario_id")
+    user_id = g.usuario_id
 
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401

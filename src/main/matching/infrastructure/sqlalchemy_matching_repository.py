@@ -1,5 +1,3 @@
-import json
-
 from matching.domain.i_suggestion_repository import ISuggestionRepository
 from matching.domain.suggestion import Suggestion
 from shared.database import db
@@ -26,7 +24,7 @@ class SqlAlchemyMatchingRepository(ISuggestionRepository):
             db.session.add(model)
 
         model.match_score = suggestion.match_score
-        model.matched_skills = self._dump_list(suggestion.matched_skills)
+        model.matched_skills = suggestion.matched_skills or []
 
         db.session.commit()
         return self._to_domain(model)
@@ -44,22 +42,5 @@ class SqlAlchemyMatchingRepository(ISuggestionRepository):
             intern_id=model.intern_id,
             job_posting_id=model.job_posting_id,
             match_score=model.match_score,
-            matched_skills=self._load_list(model.matched_skills),
+            matched_skills=model.matched_skills or [],
         )
-
-    def _dump_list(self, values):
-        return json.dumps(values or [], ensure_ascii=False)
-
-    def _load_list(self, value):
-        if not value:
-            return []
-
-        try:
-            parsed = json.loads(value)
-        except json.JSONDecodeError:
-            return []
-
-        if not isinstance(parsed, list):
-            return []
-
-        return parsed
