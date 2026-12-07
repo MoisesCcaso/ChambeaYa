@@ -1,5 +1,3 @@
-import json
-
 from recruitment.domain.i_job_posting_repository import IJobPostingRepository
 from recruitment.domain.job_posting import JobPosting
 from shared.database import db
@@ -19,8 +17,8 @@ class SqlAlchemyJobPostingRepository(IJobPostingRepository):
         model.title = job_posting.title
         model.description = job_posting.description
         model.status = job_posting.status
-        model.required_skills = self._dump_list(job_posting.required_skills)
-        model.benefits = self._dump_list(job_posting.benefits)
+        model.required_skills = job_posting.required_skills or []
+        model.benefits = job_posting.benefits or []
         model.published_at = job_posting.published_at
         model.closing_date = job_posting.closing_date
         db.session.commit()
@@ -73,27 +71,10 @@ class SqlAlchemyJobPostingRepository(IJobPostingRepository):
             title=model.title,
             description=model.description,
             status=model.status,
-            required_skills=self._load_list(model.required_skills),
-            benefits=self._load_list(model.benefits),
+            required_skills=model.required_skills or [],
+            benefits=model.benefits or [],
             published_at=model.published_at,
             closing_date=model.closing_date,
         )
         
         return job_posting
-    
-    def _dump_list(self, values):
-        return json.dumps(values or [], ensure_ascii=False)
-
-    def _load_list(self, value):
-        if not value:
-            return []
-
-        try:
-            parsed = json.loads(value)
-        except json.JSONDecodeError:
-            return []
-
-        if not isinstance(parsed, list):
-            return []
-
-        return parsed
