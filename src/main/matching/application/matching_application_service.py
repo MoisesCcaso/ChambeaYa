@@ -1,15 +1,16 @@
 from matching.domain.matching_domain_service import MatchingDomainService
+from shared.domain_events import SuggestionsCalculated
 from shared.errors import ForbiddenError
 
 
 class MatchingApplicationService:
     def __init__(self, suggestion_repository=None, profiles=None,
-                 recruitment=None, matching_domain_service=None, notifications=None):
+                 recruitment=None, matching_domain_service=None, event_bus=None):
         self.suggestion_repository = suggestion_repository
         self.profiles = profiles
         self.recruitment = recruitment
         self.matching_domain_service = matching_domain_service or MatchingDomainService()
-        self.notifications = notifications
+        self.event_bus = event_bus
 
     def suggest_job_postings(self, user_id, threshold=50.0):
         self._require_repositories()
@@ -34,22 +35,10 @@ class MatchingApplicationService:
         for result in results:
             self.suggestion_repository.save(getattr(result, "suggestion", result))
 
-        if results:
-            self._notify_new_suggestions(user_id)
+        if results and self.event_bus is not None:
+            self.event_bus.publish(SuggestionsCalculated(user_id=user_id))
 
         return results
-
-    def _notify_new_suggestions(self, user_id):
-        if self.notifications is None:
-            return
-        try:
-            self.notifications.notify(
-                recipient_user_id=user_id,
-                notification_type="NUEVAS_SUGERENCIAS",
-                message="Nuevas sugerencias de convocatorias disponibles",
-            )
-        except Exception:
-            pass
 
     def _require_repositories(self):
         if self.suggestion_repository is None:

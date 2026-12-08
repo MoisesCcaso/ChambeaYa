@@ -98,46 +98,47 @@ class TestMatchingApplicationService(TestCase):
         self.profiles.find_intern_by_user_id.assert_not_called()
 
     def test_bdd_calculate_for_intern_notifies_when_suggestions_exist(self):
-        # Dado un practicante con sugerencias compatibles y un servicio de notificaciones
-        notifications = Mock()
-        self.service.notifications = notifications
+        from shared.domain_events import SuggestionsCalculated
+
+        # Dado un practicante con sugerencias compatibles y un bus de eventos
+        event_bus = Mock()
+        self.service.event_bus = event_bus
 
         # Cuando calcula su matching
         results = self.service.calculate_for_intern(user_id=5)
 
-        # Entonces guarda las sugerencias y envía la notificación NUEVAS_SUGERENCIAS
+        # Entonces guarda las sugerencias y publica el evento SuggestionsCalculated
         self.assertEqual(2, len(results))
-        notifications.notify.assert_called_once_with(
-            recipient_user_id=5,
-            notification_type="NUEVAS_SUGERENCIAS",
-            message="Nuevas sugerencias de convocatorias disponibles",
-        )
+        event_bus.publish.assert_called_once_with(SuggestionsCalculated(user_id=5))
 
     def test_bdd_calculate_for_intern_does_not_notify_when_no_suggestions(self):
         # Dado un practicante sin sugerencias compatibles
-        notifications = Mock()
-        self.service.notifications = notifications
+        event_bus = Mock()
+        self.service.event_bus = event_bus
         self.matching_domain_service.filter_job_postings.return_value = []
 
         # Cuando calcula su matching
         results = self.service.calculate_for_intern(user_id=5)
 
-        # Entonces no se envía ninguna notificación
+        # Entonces no se publica ningún evento de sugerencias
         self.assertEqual([], results)
-        notifications.notify.assert_not_called()
+        event_bus.publish.assert_not_called()
 
     def test_bdd_calculate_for_intern_tolerates_notification_failure(self):
-        # Dado un servicio de notificaciones que falla al enviar
-        notifications = Mock()
-        notifications.notify.side_effect = RuntimeError("Notification service down")
-        self.service.notifications = notifications
+        from shared.domain_events import InMemoryEventBus, SuggestionsCalculated
+
+        # Dado un suscriptor que falla al manejar el evento
+        bus = InMemoryEventBus()
+        failing_handler = Mock(side_effect=RuntimeError("Notification service down"))
+        bus.subscribe(SuggestionsCalculated, failing_handler)
+        self.service.event_bus = bus
 
         # Cuando calcula su matching
         results = self.service.calculate_for_intern(user_id=5)
 
         # Entonces el cálculo de matching concluye normalmente sin propagar la excepción
         self.assertIs(self.results, results)
-        notifications.notify.assert_called_once()
+        failing_handler.assert_called_once()
 
 
 if __name__ == "__main__":

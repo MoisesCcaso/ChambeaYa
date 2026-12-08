@@ -3,17 +3,18 @@ from typing import Final
 from recruitment.api import JobApplication
 from internships.domain.internship import Internship
 from internships.messages import COMPANY_NOT_FOUND, JOB_APPLICATION_NOT_FOUND, JOB_POSTING_NOT_FOUND
+from shared.domain_events import InternshipEvaluated
 from shared.errors import ConflictError, ForbiddenError, NotFoundError
 
 INTERNSHIP_NOT_FOUND: Final = "Práctica no encontrada"
 
 
 class InternshipApplicationService:
-    def __init__(self, internship_repository=None, profiles=None, recruitment=None, notifications=None):
+    def __init__(self, internship_repository=None, profiles=None, recruitment=None, event_bus=None):
         self.internship_repository = internship_repository
         self.profiles = profiles
         self.recruitment = recruitment
-        self.notifications = notifications
+        self.event_bus = event_bus
 
     def start_internship(self, user_id, job_application_id):
         self._require_repositories()
@@ -73,27 +74,11 @@ class InternshipApplicationService:
 
         internship.register_evaluation(score)
         saved = self.internship_repository.save(internship)
-        self._notify_evaluation(saved)
+        if self.event_bus is not None:
+            self.event_bus.publish(
+                InternshipEvaluated(internship_id=saved.id, intern_id=saved.intern_id)
+            )
         return saved
-
-    def _notify_evaluation(self, internship):
-        if self.notifications is None or self.profiles is None:
-            return
-        intern_id = getattr(internship, "intern_id", None)
-        if not intern_id:
-            return
-        try:
-            intern = self.profiles.find_intern_by_id(intern_id)
-            user_id = getattr(intern, "user_id", None)
-            if user_id:
-                self.notifications.notify(
-                    recipient_user_id=user_id,
-                    notification_type="EVALUACION_DISPONIBLE",
-                    message="Tu práctica tiene una nueva evaluación disponible",
-                    metadata={"practica_id": internship.id},
-                )
-        except Exception:
-            pass
 
     def get_evaluations_history(self, user_id, internship_id):
         self._require_repositories()

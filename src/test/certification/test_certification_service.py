@@ -81,30 +81,31 @@ class TestCertificationService(unittest.TestCase):
         self.certificates.save.assert_called_once_with(certificate)
 
     def test_issue_certificate_and_notify_the_intern(self):
-        mock_notif_service = unittest.mock.Mock()
-        self.service.notifications = mock_notif_service
-        self.intern.user_id = 99
+        from shared.domain_events import CertificateIssued
+
+        mock_bus = unittest.mock.Mock()
+        self.service.event_bus = mock_bus
 
         certificate, created = self.service.issue_certificate(COMPANY_ID, INTERNSHIP_ID)
 
         self.assertTrue(created)
-        mock_notif_service.notify.assert_called_once_with(
-            recipient_user_id=99,
-            notification_type="CERTIFICADO_EMITIDO",
-            message="Tu certificado digital ha sido emitido",
-            metadata={"practica_id": INTERNSHIP_ID},
+        mock_bus.publish.assert_called_once_with(
+            CertificateIssued(internship_id=INTERNSHIP_ID, intern_id=self.intern.id)
         )
 
     def test_issue_certificate_tolerates_notification_failure(self):
-        mock_notif_service = unittest.mock.Mock()
-        mock_notif_service.notify.side_effect = RuntimeError("SMTP Error")
-        self.service.notifications = mock_notif_service
-        self.intern.user_id = 99
+        from shared.domain_events import CertificateIssued, InMemoryEventBus
+
+        bus = InMemoryEventBus()
+        failing_handler = unittest.mock.Mock(side_effect=RuntimeError("SMTP Error"))
+        bus.subscribe(CertificateIssued, failing_handler)
+        self.service.event_bus = bus
 
         certificate, created = self.service.issue_certificate(COMPANY_ID, INTERNSHIP_ID)
 
         self.assertTrue(created)
         self.assertEqual(INTERNSHIP_ID, certificate.internship_id)
+        failing_handler.assert_called_once()
 
     def test_missing_internship_raises(self):
         self.internships.find_internship.return_value = None

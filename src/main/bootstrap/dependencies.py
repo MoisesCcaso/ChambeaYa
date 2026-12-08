@@ -11,6 +11,7 @@ from recruitment.application.job_posting_application_service import JobPostingAp
 from profiles.application.company_application_service import CompanyApplicationService
 from matching.application.matching_application_service import MatchingApplicationService
 from notifications.application.notification_application_service import NotificationApplicationService
+from notifications.application.notification_event_handler import NotificationEventHandler
 from recruitment.application.job_application_service import JobApplicationService
 from internships.application.internship_application_service import InternshipApplicationService
 from profiles.application.intern_application_service import InternApplicationService
@@ -28,6 +29,7 @@ from recruitment.infrastructure.sqlalchemy_job_application_repository import Sql
 from internships.infrastructure.sqlalchemy_internship_repository import SqlAlchemyInternshipRepository
 from identity.infrastructure.sqlalchemy_user_repository import SqlAlchemyUserRepository
 from identity.infrastructure.werkzeug_password_hasher import WerkzeugPasswordHasher
+from shared.domain_events import InMemoryEventBus
 
 
 class DependencyContainer:
@@ -36,6 +38,7 @@ class DependencyContainer:
     def __init__(self):
         self._repos = {}
         self._services = {}
+        self._event_bus = None
 
     # Repository resolvers
     def get_user_repository(self):
@@ -93,7 +96,7 @@ class DependencyContainer:
             self.get_internship_repository(),
             profiles=self.get_profiles_api(),
             recruitment=self.get_recruitment_api(),
-            notifications=self.get_notifications_api(),
+            event_bus=self.get_event_bus(),
         )
 
     def get_job_application_service(self):
@@ -104,7 +107,7 @@ class DependencyContainer:
             self.get_job_posting_repository(),
             profiles=self.get_profiles_api(),
             internships=self.get_internships_api(),
-            notifications=self.get_notifications_api(),
+            event_bus=self.get_event_bus(),
         )
 
     def get_matching_service(self):
@@ -115,7 +118,7 @@ class DependencyContainer:
             profiles=self.get_profiles_api(),
             recruitment=self.get_recruitment_api(),
             matching_domain_service=MatchingDomainService(),
-            notifications=self.get_notifications_api(),
+            event_bus=self.get_event_bus(),
         )
 
     def get_notification_service(self):
@@ -123,6 +126,17 @@ class DependencyContainer:
             return self._services["notification_service"]
         repo = self.get_notification_repository()
         return NotificationApplicationService(writer=repo, reader=repo)
+
+    def get_event_bus(self):
+        if self._event_bus is not None:
+            return self._event_bus
+        bus = InMemoryEventBus()
+        NotificationEventHandler(
+            self.get_notification_service(),
+            self.get_profiles_api(),
+        ).register(bus)
+        self._event_bus = bus
+        return bus
 
     def get_certificate_renderer(self):
         return ReportLabQrCertificateRenderer()
@@ -135,7 +149,7 @@ class DependencyContainer:
             internships=self.get_internships_api(),
             recruitment=self.get_recruitment_api(),
             profiles=self.get_profiles_api(),
-            notifications=self.get_notifications_api(),
+            event_bus=self.get_event_bus(),
             renderer=self.get_certificate_renderer(),
         )
 
@@ -174,6 +188,7 @@ class DependencyContainer:
     def reset(self):
         self._repos.clear()
         self._services.clear()
+        self._event_bus = None
 
 
 container = DependencyContainer()

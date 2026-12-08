@@ -176,6 +176,22 @@ def test_controllers_do_not_call_profiles_or_notifications_apis():
     assert violations == [], "controllers must not orchestrate other contexts:\n" + "\n".join(violations)
 
 
+def test_no_silent_except_exception_pass():
+    violations = []
+    for path in sorted(MAIN.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.ExceptHandler)
+                and isinstance(node.type, ast.Name)
+                and node.type.id == "Exception"
+                and len(node.body) == 1
+                and isinstance(node.body[0], ast.Pass)
+            ):
+                violations.append(f"{rel(path)}:{node.lineno}")
+    assert violations == [], "never silence exceptions with except Exception: pass:\n" + "\n".join(violations)
+
+
 def test_controllers_do_not_call_repositories():
     import re
 

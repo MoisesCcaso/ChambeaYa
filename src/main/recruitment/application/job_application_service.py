@@ -4,6 +4,7 @@ from recruitment.domain.job_posting import JobPosting
 from recruitment.domain.job_application import JobApplication
 from recruitment.application.dtos import CandidateDTO, JobApplicationDetailDTO
 from recruitment.messages import COMPANY_NOT_FOUND, JOB_APPLICATION_NOT_FOUND, JOB_POSTING_NOT_FOUND
+from shared.domain_events import CandidateReconsidered, CandidateRejected, CandidateSelected
 from shared.errors import ConflictError, ForbiddenError, NotFoundError
 
 INTERN_PROFILE_NOT_FOUND: Final = "Perfil de practicante no encontrado"
@@ -16,13 +17,13 @@ class JobApplicationService:
         job_posting_repository=None,
         profiles=None,
         internships=None,
-        notifications=None,
+        event_bus=None,
     ):
         self.job_application_repository = job_application_repository
         self.job_posting_repository = job_posting_repository
         self.profiles = profiles
         self.internships = internships
-        self.notifications = notifications
+        self.event_bus = event_bus
 
     def apply(self, user_id, job_posting_id):
         self._require_repositories()
@@ -125,39 +126,15 @@ class JobApplicationService:
                 rejected_ones.append(other)
         saved_items = self.job_application_repository.save_all(modified)
         selected = saved_items[0]
-        self._notify_selection(selected, rejected_ones)
-        return selected
-
-
-    def _notify_selection(self, selected, rejected_ones):
-        self._notify_intern(
-            selected.intern_id,
-            "POSTULACION_SELECCIONADA",
-            "Has sido seleccionado para una convocatoria",
-            selected.id,
-        )
-        for rejected in rejected_ones:
-            self._notify_intern(
-                rejected.intern_id,
-                "POSTULACION_RECHAZADA",
-                "Tu postulación no fue seleccionada",
-                rejected.id,
+        if self.event_bus is not None:
+            self.event_bus.publish(
+                CandidateSelected(job_application_id=selected.id, intern_id=selected.intern_id)
             )
-
-    def _notify_intern(self, intern_id, notification_type, message, job_application_id):
-        if self.notifications is None or self.profiles is None:
-            return
-        try:
-            intern = self.profiles.find_intern_by_id(intern_id)
-            if intern and getattr(intern, "user_id", None):
-                self.notifications.notify(
-                    recipient_user_id=intern.user_id,
-                    notification_type=notification_type,
-                    message=message,
-                    metadata={"postulacion_id": job_application_id},
+            for rejected in rejected_ones:
+                self.event_bus.publish(
+                    CandidateRejected(job_application_id=rejected.id, intern_id=rejected.intern_id)
                 )
-        except Exception:
-            pass
+        return selected
 
     def reject_candidate(self, user_id, job_application_id):
         self._require_repositories()
@@ -168,12 +145,10 @@ class JobApplicationService:
         self._require_owned_job_posting(company.id, job_application.job_posting_id)
         job_application.reject()
         saved = self.job_application_repository.save(job_application)
-        self._notify_intern(
-            saved.intern_id,
-            "POSTULACION_RECHAZADA",
-            "Tu postulación no fue seleccionada",
-            saved.id,
-        )
+        if self.event_bus is not None:
+            self.event_bus.publish(
+                CandidateRejected(job_application_id=saved.id, intern_id=saved.intern_id)
+            )
         return saved
 
     def cancel(self, user_id, job_application_id):
@@ -202,12 +177,10 @@ class JobApplicationService:
             )
         job_application.reconsider()
         saved = self.job_application_repository.save(job_application)
-        self._notify_intern(
-            saved.intern_id,
-            "POSTULACION_RECONSIDERADA",
-            "La empresa volvió a considerar tu postulación",
-            saved.id,
-        )
+        if self.event_bus is not None:
+            self.event_bus.publish(
+                CandidateReconsidered(job_application_id=saved.id, intern_id=saved.intern_id)
+            )
         return saved
 
     def _require_company(self, user_id):
