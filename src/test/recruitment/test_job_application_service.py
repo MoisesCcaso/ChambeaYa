@@ -311,9 +311,11 @@ class TestJobApplicationService(unittest.TestCase):
         self.mock_job_application_repo.save.assert_not_called()
 
     def test_select_candidate_sends_notifications_to_candidates(self):
+        from shared.domain_events import CandidateRejected, CandidateSelected
+
         self.mock_profiles.find_company_by_user_id.return_value = MagicMock(id=1)
-        mock_notif = unittest.mock.Mock()
-        self.service.notifications = mock_notif
+        mock_bus = unittest.mock.Mock()
+        self.service.event_bus = mock_bus
         job_application_1 = JobApplication(id=1, job_posting_id=10, intern_id=101, status=JobApplication.STATUS_PENDING)
         job_application_2 = JobApplication(id=2, job_posting_id=10, intern_id=102, status=JobApplication.STATUS_PENDING)
 
@@ -323,34 +325,24 @@ class TestJobApplicationService(unittest.TestCase):
         self.mock_internships.find_by_job_application_id.return_value = None
         self.mock_job_application_repo.save_all.side_effect = lambda items: list(items)
 
-        intern_1 = unittest.mock.Mock(user_id=201)
-        intern_2 = unittest.mock.Mock(user_id=202)
-        self.mock_profiles.find_intern_by_id.side_effect = lambda pid: (
-            intern_1 if pid == 101 else intern_2
-        )
-
         result = self.service.select_candidate(user_id=10, job_application_id=1)
 
         self.assertEqual(result.id, 1)
-        self.assertEqual(mock_notif.notify.call_count, 2)
-        mock_notif.notify.assert_any_call(
-            recipient_user_id=201,
-            notification_type="POSTULACION_SELECCIONADA",
-            message="Has sido seleccionado para una convocatoria",
-            metadata={"postulacion_id": 1},
+        self.assertEqual(mock_bus.publish.call_count, 2)
+        mock_bus.publish.assert_any_call(
+            CandidateSelected(job_application_id=1, intern_id=101)
         )
-        mock_notif.notify.assert_any_call(
-            recipient_user_id=202,
-            notification_type="POSTULACION_RECHAZADA",
-            message="Tu postulación no fue seleccionada",
-            metadata={"postulacion_id": 2},
+        mock_bus.publish.assert_any_call(
+            CandidateRejected(job_application_id=2, intern_id=102)
         )
 
     def test_select_candidate_tolerates_notification_error(self):
+        from shared.domain_events import CandidateSelected, InMemoryEventBus
+
         self.mock_profiles.find_company_by_user_id.return_value = MagicMock(id=1)
-        mock_notif = unittest.mock.Mock()
-        mock_notif.notify.side_effect = RuntimeError("Notification Error")
-        self.service.notifications = mock_notif
+        bus = InMemoryEventBus()
+        bus.subscribe(CandidateSelected, unittest.mock.Mock(side_effect=RuntimeError("Notification Error")))
+        self.service.event_bus = bus
         job_application = JobApplication(id=1, job_posting_id=10, intern_id=101, status=JobApplication.STATUS_PENDING)
 
         self.mock_job_application_repo.find_by_id.return_value = job_application
@@ -358,7 +350,6 @@ class TestJobApplicationService(unittest.TestCase):
         self.mock_job_application_repo.find_by_job_posting_id.return_value = [job_application]
         self.mock_internships.find_by_job_application_id.return_value = None
         self.mock_job_application_repo.save_all.side_effect = lambda items: list(items)
-        self.mock_profiles.find_intern_by_id.return_value = unittest.mock.Mock(user_id=201)
 
         result = self.service.select_candidate(user_id=10, job_application_id=1)
         self.assertEqual(result.id, 1)
@@ -442,11 +433,12 @@ class TestJobApplicationService(unittest.TestCase):
         self.mock_job_application_repo.save.assert_called_once_with(job_application)
 
     def test_bdd_reject_and_reconsider_candidate_notify_intern(self):
-        # Dado una empresa válida, un practicante con user_id y servicio de notificaciones
+        from shared.domain_events import CandidateReconsidered, CandidateRejected
+
+        # Dado una empresa válida y un bus de eventos
         self.mock_profiles.find_company_by_user_id.return_value = MagicMock(id=1)
-        self.mock_profiles.find_intern_by_id.return_value = MagicMock(id=50, user_id=250)
-        mock_notif = unittest.mock.Mock()
-        self.service.notifications = mock_notif
+        mock_bus = unittest.mock.Mock()
+        self.service.event_bus = mock_bus
         self.mock_internships.find_by_job_application_id.return_value = None
         self.mock_job_posting_repo.find_by_id.return_value = JobPosting(id=10, company_id=1)
         self.mock_job_application_repo.save.side_effect = lambda item: item
@@ -456,23 +448,17 @@ class TestJobApplicationService(unittest.TestCase):
         self.mock_job_application_repo.find_by_id.return_value = app_pending
         self.service.reject_candidate(user_id=10, job_application_id=1)
 
-        # Entonces se envía notificación POSTULACION_RECHAZADA
-        mock_notif.notify.assert_called_with(
-            recipient_user_id=250,
-            notification_type="POSTULACION_RECHAZADA",
-            message="Tu postulación no fue seleccionada",
-            metadata={"postulacion_id": 1},
+        # Entonces publica el evento CandidateRejected
+        mock_bus.publish.assert_called_with(
+            CandidateRejected(job_application_id=1, intern_id=50)
         )
 
         # Cuando la empresa reconsidera la postulación
         self.service.reconsider_candidate(user_id=10, job_application_id=1)
 
-        # Entonces se envía notificación POSTULACION_RECONSIDERADA
-        mock_notif.notify.assert_called_with(
-            recipient_user_id=250,
-            notification_type="POSTULACION_RECONSIDERADA",
-            message="La empresa volvió a considerar tu postulación",
-            metadata={"postulacion_id": 1},
+        # Entonces publica el evento CandidateReconsidered
+        mock_bus.publish.assert_called_with(
+            CandidateReconsidered(job_application_id=1, intern_id=50)
         )
 
     def test_bdd_company_operation_rejects_user_without_company(self):

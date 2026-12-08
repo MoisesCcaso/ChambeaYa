@@ -1,15 +1,16 @@
 from certification.domain.certification_domain_service import CertificationDomainService
 from certification.messages import COMPANY_NOT_FOUND, JOB_APPLICATION_NOT_FOUND, JOB_POSTING_NOT_FOUND
+from shared.domain_events import CertificateIssued
 from shared.errors import ForbiddenError, NotFoundError
 
 class CertificationApplicationService:
     def __init__(self, certificate_repository=None, internships=None,
-                 recruitment=None, profiles=None, notifications=None):
+                 recruitment=None, profiles=None, event_bus=None):
         self.certificate_repository = certificate_repository
         self.internships = internships
         self.recruitment = recruitment
         self.profiles = profiles
-        self.notifications = notifications
+        self.event_bus = event_bus
 
     def issue_certificate(self, user_id, internship_id):
         self._require_repositories()
@@ -41,24 +42,11 @@ class CertificationApplicationService:
             internship, intern, job_posting
         )
         saved = self.certificate_repository.save(certificate)
-        self._notify_issuance(intern, internship_id)
-        return saved, True
-
-    def _notify_issuance(self, intern, internship_id):
-        if self.notifications is None:
-            return
-        user_id = getattr(intern, "user_id", None)
-        if not user_id:
-            return
-        try:
-            self.notifications.notify(
-                recipient_user_id=user_id,
-                notification_type="CERTIFICADO_EMITIDO",
-                message="Tu certificado digital ha sido emitido",
-                metadata={"practica_id": internship_id},
+        if self.event_bus is not None:
+            self.event_bus.publish(
+                CertificateIssued(internship_id=internship_id, intern_id=intern.id)
             )
-        except Exception:
-            pass
+        return saved, True
 
     def verify_certificate(self, qr_code_value):
         self._require_repositories()

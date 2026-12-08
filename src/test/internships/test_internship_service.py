@@ -206,30 +206,29 @@ class TestInternshipApplicationService(unittest.TestCase):
         self.assertIs(result, self.internship)
 
     def test_evaluate_internship_and_notify_the_intern(self):
-        mock_notif = unittest.mock.Mock()
-        self.service.notifications = mock_notif
-        self.intern.user_id = 99
-        self.profiles.find_intern_by_id.return_value = self.intern
+        from shared.domain_events import InternshipEvaluated
+
+        mock_bus = unittest.mock.Mock()
+        self.service.event_bus = mock_bus
 
         result = self.service.evaluate(COMPANY_USER_ID, INTERNSHIP_ID, 85)
 
         self.assertIs(result, self.internship)
-        mock_notif.notify.assert_called_once_with(
-            recipient_user_id=99,
-            notification_type="EVALUACION_DISPONIBLE",
-            message="Tu práctica tiene una nueva evaluación disponible",
-            metadata={"practica_id": INTERNSHIP_ID},
+        mock_bus.publish.assert_called_once_with(
+            InternshipEvaluated(internship_id=INTERNSHIP_ID, intern_id=INTERN_ID)
         )
 
     def test_evaluate_internship_tolerates_notification_failure(self):
-        mock_notif = unittest.mock.Mock()
-        mock_notif.notify.side_effect = RuntimeError("Notification Error")
-        self.service.notifications = mock_notif
-        self.intern.user_id = 99
-        self.profiles.find_intern_by_id.return_value = self.intern
+        from shared.domain_events import InMemoryEventBus, InternshipEvaluated
+
+        bus = InMemoryEventBus()
+        failing_handler = unittest.mock.Mock(side_effect=RuntimeError("Notification Error"))
+        bus.subscribe(InternshipEvaluated, failing_handler)
+        self.service.event_bus = bus
 
         result = self.service.evaluate(COMPANY_USER_ID, INTERNSHIP_ID, 85)
         self.assertIs(result, self.internship)
+        failing_handler.assert_called_once()
 
     def test_evaluate_rejects_missing_internship(self):
         self.internship_list.find_by_id.return_value = None
