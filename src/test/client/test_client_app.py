@@ -55,6 +55,11 @@ def test_demo_buttons_only_in_demo_mode():
 @pytest.mark.parametrize("asset", [
     "/static/css/app.css", "/static/js/common.js", "/static/js/auth.js", "/static/js/verify.js",
     "/static/js/app.js", "/static/icons.svg", "/static/img/chambeaYa_icon.ico",
+    "/static/js/runtime.js", "/static/js/contexts/core.js",
+    "/static/js/contexts/dashboard.js", "/static/js/contexts/profile.js",
+    "/static/js/contexts/recruitment.js", "/static/js/contexts/matching.js",
+    "/static/js/contexts/internships.js", "/static/js/contexts/certification.js",
+    "/static/js/contexts/notifications.js",
     "/static/img/chambeaya-logo-horizontal.png", "/static/img/chambeaya-logo-square.png",
 ])
 def test_static_assets_are_served(client, asset):
@@ -66,9 +71,16 @@ def test_static_assets_are_served(client, asset):
 
 
 def test_app_script_keeps_its_actions_and_uses_api_links(client):
-    response = client.get("/static/js/app.js")
-    script = response.data
-    response.close()
+    assets = [
+        "app.js",
+        "runtime.js",
+        "contexts/recruitment.js",
+        "contexts/internships.js",
+        "contexts/certification.js",
+    ]
+    script = b"\n".join(
+        client.get(f"/static/js/{asset}").data for asset in assets
+    )
     for action in (
         b"data-delete-opening", b"data-duplicate-opening", b"data-reopen-opening",
         b"data-cancel-application", b"data-reconsider-candidate",
@@ -76,6 +88,12 @@ def test_app_script_keeps_its_actions_and_uses_api_links(client):
     ):
         assert action in script
     assert script.count(b"C.apiUrl(") == 5
+
+
+def test_app_entry_loads_bounded_contexts_as_es_modules(client):
+    response = client.get("/app")
+    assert response.status_code == 200
+    assert b'<script type="module" src="/static/js/app.js"></script>' in response.data
 
 
 def test_common_script_calls_the_api_with_a_bearer_token():
