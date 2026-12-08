@@ -190,3 +190,16 @@ def test_no_silent_except_exception_pass():
             ):
                 violations.append(f"{rel(path)}:{node.lineno}")
     assert violations == [], "never silence exceptions with except Exception: pass:\n" + "\n".join(violations)
+
+
+def test_controllers_do_not_call_repositories():
+    import re
+
+    violations = []
+    for context in CONTEXTS:
+        for path in modules_of(f"{context}/controllers"):
+            source = path.read_text(encoding="utf-8")
+            matches = re.findall(r"get_[a-z_]+_repository\s*\(", source)
+            for match in matches:
+                violations.append(f"{rel(path)} calls {match})")
+    assert violations == [], "controllers must not access repositories directly:\n" + "\n".join(violations)

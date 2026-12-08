@@ -19,6 +19,7 @@ from identity.application.user_application_service import UserApplicationService
 from identity.domain.authentication_domain_service import AuthenticationDomainService
 from matching.domain.matching_domain_service import MatchingDomainService
 from identity.infrastructure.smtp_auth_email_sender import SmtpAuthEmailSender
+from certification.infrastructure.reportlab_qr_certificate_renderer import ReportLabQrCertificateRenderer
 from certification.infrastructure.sqlalchemy_certificate_repository import SqlAlchemyCertificateRepository
 from recruitment.infrastructure.sqlalchemy_job_posting_repository import SqlAlchemyJobPostingRepository
 from matching.infrastructure.sqlalchemy_matching_repository import SqlAlchemyMatchingRepository
@@ -137,6 +138,9 @@ class DependencyContainer:
         self._event_bus = bus
         return bus
 
+    def get_certificate_renderer(self):
+        return ReportLabQrCertificateRenderer()
+
     def get_certification_service(self):
         if "certification_service" in self._services:
             return self._services["certification_service"]
@@ -146,6 +150,7 @@ class DependencyContainer:
             recruitment=self.get_recruitment_api(),
             profiles=self.get_profiles_api(),
             event_bus=self.get_event_bus(),
+            renderer=self.get_certificate_renderer(),
         )
 
     def get_intern_service(self):

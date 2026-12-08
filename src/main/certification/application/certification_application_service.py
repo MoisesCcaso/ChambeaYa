@@ -1,16 +1,23 @@
 from certification.domain.certification_domain_service import CertificationDomainService
-from certification.messages import COMPANY_NOT_FOUND, JOB_APPLICATION_NOT_FOUND, JOB_POSTING_NOT_FOUND
+from certification.messages import (
+    CERTIFICATE_NOT_FOUND,
+    COMPANY_NOT_FOUND,
+    JOB_APPLICATION_NOT_FOUND,
+    JOB_POSTING_NOT_FOUND,
+)
 from shared.domain_events import CertificateIssued
-from shared.errors import ForbiddenError, NotFoundError
+from shared.errors import ConflictError, ForbiddenError, NotFoundError
 
 class CertificationApplicationService:
     def __init__(self, certificate_repository=None, internships=None,
-                 recruitment=None, profiles=None, event_bus=None):
+                 recruitment=None, profiles=None, event_bus=None,
+                 renderer=None):
         self.certificate_repository = certificate_repository
         self.internships = internships
         self.recruitment = recruitment
         self.profiles = profiles
         self.event_bus = event_bus
+        self.renderer = renderer
 
     def issue_certificate(self, user_id, internship_id):
         self._require_repositories()
@@ -65,6 +72,33 @@ class CertificationApplicationService:
     def find_by_internship_id(self, internship_id):
         self._require_repositories()
         return self.certificate_repository.find_by_internship_id(internship_id)
+
+    def download_pdf(self, user_id, internship_id):
+        self._require_repositories()
+        self._require_renderer()
+        self.internships.get_for_user(user_id, internship_id)
+
+        certificate = self.certificate_repository.find_by_internship_id(internship_id)
+        if certificate is None or certificate.document is None:
+            raise NotFoundError(CERTIFICATE_NOT_FOUND)
+        if not certificate.verify_integrity(certificate.document.content):
+            raise ConflictError("El certificado perdió su integridad")
+
+        return self.renderer.render_pdf(certificate)
+
+    def qr_image(self, qr_code_value, verification_url):
+        self._require_repositories()
+        self._require_renderer()
+
+        certificate = self.certificate_repository.find_by_code(qr_code_value)
+        if certificate is None or certificate.qr_code is None:
+            raise NotFoundError(CERTIFICATE_NOT_FOUND)
+
+        return self.renderer.render_qr(verification_url)
+
+    def _require_renderer(self):
+        if self.renderer is None:
+            raise RuntimeError("CertificationApplicationService requires a certificate renderer")
 
     def _require_company(self, user_id):
         company = self.profiles.find_company_by_user_id(user_id)
