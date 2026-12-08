@@ -18,6 +18,7 @@ from profiles.domain.i_profile_repository import IProfileRepository
 from profiles.domain.i_intern_repository import IInternRepository
 from profiles.domain.intern import Intern
 from profiles.domain.ruc import RUC
+from shared.errors import ForbiddenError, NotFoundError
 
 
 class TestProfileService(unittest.TestCase):
@@ -59,7 +60,7 @@ class TestProfileService(unittest.TestCase):
 
     def test_update_active_intern_creates_or_updates_verifies_identity_and_saves(self):
         user = self._active_intern_user(user_id=10)
-        self.identity.find_user.return_value = user
+        self.identity.require_active_user.return_value = user
         self.profile_repository.find_intern_by_user_id.return_value = None
         self.profile_repository.save_intern.side_effect = lambda p: p
 
@@ -74,7 +75,7 @@ class TestProfileService(unittest.TestCase):
 
         result = self.intern_service.update_intern(10, details)
 
-        self.identity.find_user.assert_called_once_with(10)
+        self.identity.require_active_user.assert_called_once_with(10, "practicante")
         self.profile_repository.find_intern_by_user_id.assert_called_once_with(10)
         self.profile_repository.save_intern.assert_called_once()
 
@@ -102,7 +103,7 @@ class TestProfileService(unittest.TestCase):
             identity_verified=True,
             reputation_score=25.0,
         )
-        self.identity.find_user.return_value = user
+        self.identity.require_active_user.return_value = user
         self.profile_repository.find_intern_by_user_id.return_value = existing
         self.profile_repository.save_intern.side_effect = lambda p: p
 
@@ -118,12 +119,12 @@ class TestProfileService(unittest.TestCase):
         self.profile_repository.save_intern.assert_called_once_with(existing)
 
     def test_update_intern_rejects_missing_user_before_saving(self):
-        self.identity.find_user.return_value = None
+        self.identity.require_active_user.side_effect = NotFoundError("Usuario no encontrado")
 
         with self.assertRaisesRegex(ValueError, "Usuario no encontrado"):
             self.intern_service.update_intern(99, {"nombres": "Ana"})
 
-        self.identity.find_user.assert_called_once_with(99)
+        self.identity.require_active_user.assert_called_once_with(99, "practicante")
         self.profile_repository.find_intern_by_user_id.assert_not_called()
         self.profile_repository.save_intern.assert_not_called()
 
@@ -135,29 +136,29 @@ class TestProfileService(unittest.TestCase):
             role=User.ROLE_INTERN,
             status=User.STATUS_PENDING,
         )
-        self.identity.find_user.return_value = inactive_user
+        self.identity.require_active_user.side_effect = ForbiddenError("La cuenta no está activa")
 
         with self.assertRaisesRegex(ValueError, "La cuenta no está activa"):
             self.intern_service.update_intern(10, {"nombres": "Ana"})
 
-        self.identity.find_user.assert_called_once_with(10)
+        self.identity.require_active_user.assert_called_once_with(10, "practicante")
         self.profile_repository.find_intern_by_user_id.assert_not_called()
         self.profile_repository.save_intern.assert_not_called()
 
     def test_update_intern_rejects_company_user_before_saving(self):
         company_user = self._active_company_user(user_id=20)
-        self.identity.find_user.return_value = company_user
+        self.identity.require_active_user.side_effect = ForbiddenError("El usuario no es practicante")
 
         with self.assertRaisesRegex(ValueError, "El usuario no es practicante"):
             self.intern_service.update_intern(20, {"nombres": "Ana"})
 
-        self.identity.find_user.assert_called_once_with(20)
+        self.identity.require_active_user.assert_called_once_with(20, "practicante")
         self.profile_repository.find_intern_by_user_id.assert_not_called()
         self.profile_repository.save_intern.assert_not_called()
 
     def test_get_intern_profile_and_skill_education_identity_operations(self):
         user = self._active_intern_user(user_id=10)
-        self.identity.find_user.return_value = user
+        self.identity.require_active_user.return_value = user
         self.profile_repository.find_intern_by_user_id.return_value = None
         self.profile_repository.save_intern.side_effect = lambda p: p
 
@@ -180,7 +181,7 @@ class TestProfileService(unittest.TestCase):
 
     def test_update_and_get_company_profile_and_company_guards(self):
         company_user = self._active_company_user(user_id=20)
-        self.identity.find_user.return_value = company_user
+        self.identity.require_active_user.return_value = company_user
         self.profile_repository.find_company_by_user_id.return_value = None
         self.profile_repository.save_company.side_effect = lambda e: e
 
@@ -220,21 +221,15 @@ class TestProfileService(unittest.TestCase):
             )
 
         # Company user guards: missing, intern role, inactive
-        self.identity.find_user.return_value = None
+        self.identity.require_active_user.side_effect = NotFoundError("Usuario no encontrado")
         with self.assertRaisesRegex(ValueError, "Usuario no encontrado"):
             self.company_service.update_company(99, {"razon_social": "X", "ruc": "20100070970"})
 
-        self.identity.find_user.return_value = self._active_intern_user(10)
+        self.identity.require_active_user.side_effect = ForbiddenError("El usuario no es empresa")
         with self.assertRaisesRegex(ValueError, "El usuario no es empresa"):
             self.company_service.update_company(10, {"razon_social": "X", "ruc": "20100070970"})
 
-        self.identity.find_user.return_value = User(
-            id=20,
-            email="emp@test.local",
-            password_hash="h",
-            role=User.ROLE_COMPANY,
-            status=User.STATUS_PENDING,
-        )
+        self.identity.require_active_user.side_effect = ForbiddenError("La cuenta no está activa")
         with self.assertRaisesRegex(ValueError, "La cuenta no está activa"):
             self.company_service.update_company(20, {"razon_social": "X", "ruc": "20100070970"})
 
@@ -290,7 +285,7 @@ class TestInternApplicationService(unittest.TestCase):
 
     def test_updates_skills_and_reputation_with_segregated_repo(self):
         user = User(id=22, email="student@test.pe", password_hash="hash", role=User.ROLE_INTERN, status=User.STATUS_ACTIVE)
-        self.user_repo.find_user.return_value = user
+        self.user_repo.require_active_user.return_value = user
         self.intern_repo.find_intern_by_user_id.return_value = None
         self.intern_repo.save_intern.side_effect = lambda p: p
 
@@ -317,7 +312,7 @@ class TestCompanyApplicationService(unittest.TestCase):
 
     def test_updates_company_with_segregated_repo(self):
         user = User(id=33, email="empresa@test.pe", password_hash="hash", role=User.ROLE_COMPANY, status=User.STATUS_ACTIVE)
-        self.user_repo.find_user.return_value = user
+        self.user_repo.require_active_user.return_value = user
         self.company_repo.find_company_by_user_id.return_value = None
         self.company_repo.save_company.side_effect = lambda e: e
 

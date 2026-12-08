@@ -30,7 +30,7 @@ class TestProfileParameterObjectsDTO(unittest.TestCase):
         )
 
     def test_update_intern_accepts_typed_dto(self):
-        self.user_repo.find_user.return_value = User(
+        self.user_repo.require_active_user.return_value = User(
             id=10,
             email="alumno@unsa.edu.pe",
             password_hash="h",
@@ -64,7 +64,7 @@ class TestProfileParameterObjectsDTO(unittest.TestCase):
             dni="12345678",
             identity_verified=True,
         )
-        self.user_repo.find_user.return_value = User(
+        self.user_repo.require_active_user.return_value = User(
             id=10,
             email="alumno@unsa.edu.pe",
             password_hash="h",
@@ -82,7 +82,7 @@ class TestProfileParameterObjectsDTO(unittest.TestCase):
         self.assertTrue(updated_certificate.identity_verified)
 
     def test_update_company_accepts_typed_dto(self):
-        self.user_repo.find_user.return_value = User(
+        self.user_repo.require_active_user.return_value = User(
             id=20,
             email="rrhh@empresa.pe",
             password_hash="h",

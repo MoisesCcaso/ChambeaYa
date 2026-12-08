@@ -1,8 +1,7 @@
 from profiles.application.dtos import UpdateCompanyDTO
-from identity.api import User
 from profiles.domain.company import Company
 from profiles.domain.ruc import RUC
-from shared.errors import DomainError, ForbiddenError, NotFoundError
+from shared.errors import DomainError
 
 
 class CompanyApplicationService:
@@ -41,15 +40,7 @@ class CompanyApplicationService:
     get_profile = get_company_profile
 
     def _require_company_user(self, user_id):
-        user = self.identity.find_user(user_id)
-        if user is None:
-            raise NotFoundError("Usuario no encontrado")
-        if user.role != User.ROLE_COMPANY:
-            raise ForbiddenError("El usuario no es empresa")
-        if user.status != User.STATUS_ACTIVE:
-            raise ForbiddenError("La cuenta no está activa")
-
-        return user
+        return self.identity.require_active_user(user_id, "empresa")
 
     def _require_repositories(self):
         if self.company_repository is None:
