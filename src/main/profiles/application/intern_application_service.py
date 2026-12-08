@@ -12,14 +12,14 @@ class InternApplicationService:
 
     def get_intern_profile(self, user_id):
         self._require_repositories()
-        self._require_intern_user(user_id)
+        self.identity.require_active_user(user_id, "practicante")
         return self.intern_repository.find_intern_by_user_id(user_id)
 
     get_profile = get_intern_profile
 
     def update_intern(self, user_id, data):
         self._require_repositories()
-        self._require_intern_user(user_id)
+        self.identity.require_active_user(user_id, "practicante")
         dto = UpdateInternDTO.from_dict(data)
 
         intern = self.intern_repository.find_intern_by_user_id(user_id)
@@ -91,15 +91,12 @@ class InternApplicationService:
         return intern.reputation_score
 
     def _get_or_create_intern(self, user_id):
-        self._require_intern_user(user_id)
+        self.identity.require_active_user(user_id, "practicante")
         intern = self.intern_repository.find_intern_by_user_id(user_id)
         if intern is None:
             intern = Intern(user_id=user_id)
 
         return intern
-
-    def _require_intern_user(self, user_id):
-        return self.identity.require_active_user(user_id, "practicante")
 
     def _require_repositories(self):
         if self.intern_repository is None:

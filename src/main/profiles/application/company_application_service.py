@@ -13,7 +13,7 @@ class CompanyApplicationService:
 
     def update_company(self, user_id, data):
         self._require_repositories()
-        self._require_company_user(user_id)
+        self.identity.require_active_user(user_id, "empresa")
         dto = UpdateCompanyDTO.from_dict(data)
         company = self.company_repository.find_company_by_user_id(user_id)
         if company is None:
@@ -34,13 +34,10 @@ class CompanyApplicationService:
 
     def get_company_profile(self, user_id):
         self._require_repositories()
-        self._require_company_user(user_id)
+        self.identity.require_active_user(user_id, "empresa")
         return self.company_repository.find_company_by_user_id(user_id)
 
     get_profile = get_company_profile
-
-    def _require_company_user(self, user_id):
-        return self.identity.require_active_user(user_id, "empresa")
 
     def _require_repositories(self):
         if self.company_repository is None:
