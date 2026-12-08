@@ -14,6 +14,7 @@ from internships.domain.deliverable import Deliverable
 from internships.domain.evaluation import Evaluation
 from internships.domain.i_internship_repository import IInternshipRepository
 from internships.domain.internship import Internship
+from shared.errors import ForbiddenError
 
 INTERN_USER_ID = 5
 COMPANY_USER_ID = 6
@@ -58,13 +59,13 @@ class TestInternshipApplicationService(unittest.TestCase):
         self.internship_list.find_by_job_application_id.return_value = None
         self.internship_list.save.side_effect = lambda internship: internship
         self.profiles.find_intern_by_user_id.return_value = self.intern
-        self.profiles.find_company_by_user_id.return_value = None
+        self.profiles.find_company_by_user_id.return_value = self.company
         self.recruitment.find_job_application.return_value = self.job_application
         self.recruitment.find_job_posting.return_value = self.job_posting
 
     # Internship start
     def test_starts_internship_and_saves_with_the_right_arguments(self):
-        result = self.service.start_internship(COMPANY_ID, JOB_APPLICATION_ID)
+        result = self.service.start_internship(COMPANY_USER_ID, JOB_APPLICATION_ID)
 
         self.recruitment.find_job_application.assert_called_once_with(JOB_APPLICATION_ID)
         self.recruitment.find_job_posting.assert_called_once_with(JOB_POSTING_ID)
@@ -78,23 +79,24 @@ class TestInternshipApplicationService(unittest.TestCase):
     def test_does_not_start_if_the_job_application_does_not_exist(self):
         self.recruitment.find_job_application.return_value = None
         with self.assertRaisesRegex(ValueError, "Postulación no encontrada"):
-            self.service.start_internship(COMPANY_ID, JOB_APPLICATION_ID)
+            self.service.start_internship(COMPANY_USER_ID, JOB_APPLICATION_ID)
         self.recruitment.find_job_posting.assert_not_called()
         self.internship_list.save.assert_not_called()
 
     def test_does_not_start_if_the_job_application_is_not_selected(self):
         self.job_application.status = JobApplication.STATUS_PENDING
         with self.assertRaisesRegex(ValueError, "debe estar seleccionada"):
-            self.service.start_internship(COMPANY_ID, JOB_APPLICATION_ID)
+            self.service.start_internship(COMPANY_USER_ID, JOB_APPLICATION_ID)
         self.recruitment.find_job_posting.assert_not_called()
 
     def test_does_not_start_if_the_job_posting_does_not_exist(self):
         self.recruitment.find_job_posting.return_value = None
         with self.assertRaisesRegex(ValueError, "Convocatoria no encontrada"):
-            self.service.start_internship(COMPANY_ID, JOB_APPLICATION_ID)
+            self.service.start_internship(COMPANY_USER_ID, JOB_APPLICATION_ID)
         self.internship_list.find_by_job_application_id.assert_not_called()
 
     def test_does_not_start_for_a_foreign_company(self):
+        self.profiles.find_company_by_user_id.return_value = SimpleNamespace(id=999)
         with self.assertRaisesRegex(ValueError, "no pertenece a esta empresa"):
             self.service.start_internship(999, JOB_APPLICATION_ID)
         self.internship_list.find_by_job_application_id.assert_not_called()
@@ -102,7 +104,19 @@ class TestInternshipApplicationService(unittest.TestCase):
     def test_does_not_start_a_duplicate_internship(self):
         self.internship_list.find_by_job_application_id.return_value = self.internship
         with self.assertRaisesRegex(ValueError, "ya fue iniciada"):
-            self.service.start_internship(COMPANY_ID, JOB_APPLICATION_ID)
+            self.service.start_internship(COMPANY_USER_ID, JOB_APPLICATION_ID)
+        self.internship_list.save.assert_not_called()
+
+    def test_bdd_start_internship_rejects_user_without_company(self):
+        # Dado un usuario sin perfil de empresa
+        self.profiles.find_company_by_user_id.return_value = None
+
+        # Cuando intenta iniciar una práctica
+        with self.assertRaisesRegex(ForbiddenError, "Empresa no encontrada"):
+            self.service.start_internship(COMPANY_USER_ID, JOB_APPLICATION_ID)
+
+        # Entonces no consulta postulaciones ni persiste ninguna práctica
+        self.recruitment.find_job_application.assert_not_called()
         self.internship_list.save.assert_not_called()
 
     # Deliverables
@@ -192,56 +206,56 @@ class TestInternshipApplicationService(unittest.TestCase):
         self.assertIs(result, self.internship)
 
     def test_evaluate_internship_and_notify_the_intern(self):
-        mock_notif = unittest.mock.Mock()
-        self.service.notifications = mock_notif
-        self.intern.user_id = 99
-        self.profiles.find_intern_by_id.return_value = self.intern
+        from shared.domain_events import InternshipEvaluated
 
-        result = self.service.evaluate(COMPANY_ID, INTERNSHIP_ID, 85)
+        mock_bus = unittest.mock.Mock()
+        self.service.event_bus = mock_bus
+
+        result = self.service.evaluate(COMPANY_USER_ID, INTERNSHIP_ID, 85)
 
         self.assertIs(result, self.internship)
-        mock_notif.notify.assert_called_once_with(
-            recipient_user_id=99,
-            notification_type="EVALUACION_DISPONIBLE",
-            message="Tu práctica tiene una nueva evaluación disponible",
-            metadata={"practica_id": INTERNSHIP_ID},
+        mock_bus.publish.assert_called_once_with(
+            InternshipEvaluated(internship_id=INTERNSHIP_ID, intern_id=INTERN_ID)
         )
 
     def test_evaluate_internship_tolerates_notification_failure(self):
-        mock_notif = unittest.mock.Mock()
-        mock_notif.notify.side_effect = RuntimeError("Notification Error")
-        self.service.notifications = mock_notif
-        self.intern.user_id = 99
-        self.profiles.find_intern_by_id.return_value = self.intern
+        from shared.domain_events import InMemoryEventBus, InternshipEvaluated
 
-        result = self.service.evaluate(COMPANY_ID, INTERNSHIP_ID, 85)
+        bus = InMemoryEventBus()
+        failing_handler = unittest.mock.Mock(side_effect=RuntimeError("Notification Error"))
+        bus.subscribe(InternshipEvaluated, failing_handler)
+        self.service.event_bus = bus
+
+        result = self.service.evaluate(COMPANY_USER_ID, INTERNSHIP_ID, 85)
         self.assertIs(result, self.internship)
+        failing_handler.assert_called_once()
 
     def test_evaluate_rejects_missing_internship(self):
         self.internship_list.find_by_id.return_value = None
         with self.assertRaisesRegex(ValueError, "Práctica no encontrada"):
-            self.service.evaluate(COMPANY_ID, INTERNSHIP_ID, 85)
+            self.service.evaluate(COMPANY_USER_ID, INTERNSHIP_ID, 85)
         self.recruitment.find_job_application.assert_not_called()
 
     def test_evaluate_rejects_missing_job_application(self):
         self.recruitment.find_job_application.return_value = None
         with self.assertRaisesRegex(ValueError, "Postulación no encontrada"):
-            self.service.evaluate(COMPANY_ID, INTERNSHIP_ID, 85)
+            self.service.evaluate(COMPANY_USER_ID, INTERNSHIP_ID, 85)
         self.recruitment.find_job_posting.assert_not_called()
 
     def test_evaluate_rejects_missing_job_posting(self):
         self.recruitment.find_job_posting.return_value = None
         with self.assertRaisesRegex(ValueError, "Convocatoria no encontrada"):
-            self.service.evaluate(COMPANY_ID, INTERNSHIP_ID, 85)
+            self.service.evaluate(COMPANY_USER_ID, INTERNSHIP_ID, 85)
 
     def test_evaluate_rejects_foreign_company(self):
+        self.profiles.find_company_by_user_id.return_value = SimpleNamespace(id=999)
         with self.assertRaisesRegex(ValueError, "convocatoria de esta empresa"):
             self.service.evaluate(999, INTERNSHIP_ID, 85)
         self.internship_list.save.assert_not_called()
 
     def test_evaluate_propagates_invalid_score_and_does_not_save(self):
         with self.assertRaisesRegex(ValueError, "entre 0 y 100"):
-            self.service.evaluate(COMPANY_ID, INTERNSHIP_ID, 101)
+            self.service.evaluate(COMPANY_USER_ID, INTERNSHIP_ID, 101)
         self.internship_list.save.assert_not_called()
 
     def test_evaluations_history_is_returned_sorted(self):
@@ -260,7 +274,7 @@ class TestInternshipApplicationService(unittest.TestCase):
         evaluation = Evaluation(id=9, score=90)
         self.internship.evaluations = [evaluation]
 
-        deleted = self.service.delete_evaluation(COMPANY_ID, INTERNSHIP_ID, 9)
+        deleted = self.service.delete_evaluation(COMPANY_USER_ID, INTERNSHIP_ID, 9)
 
         self.assertIs(evaluation, deleted)
         self.assertEqual([], self.internship.evaluations)
@@ -271,11 +285,11 @@ class TestInternshipApplicationService(unittest.TestCase):
     def test_remove_evaluation_rejects_missing_internship(self):
         self.internship_list.find_by_id.return_value = None
         with self.assertRaisesRegex(ValueError, "Práctica no encontrada"):
-            self.service.delete_evaluation(COMPANY_ID, INTERNSHIP_ID, 9)
+            self.service.delete_evaluation(COMPANY_USER_ID, INTERNSHIP_ID, 9)
 
     def test_remove_missing_evaluation_does_not_save(self):
         with self.assertRaisesRegex(ValueError, "Evaluación no encontrada"):
-            self.service.delete_evaluation(COMPANY_ID, INTERNSHIP_ID, 999)
+            self.service.delete_evaluation(COMPANY_USER_ID, INTERNSHIP_ID, 999)
         self.internship_list.save.assert_not_called()
 
     # Finishing and company authorization
@@ -283,7 +297,7 @@ class TestInternshipApplicationService(unittest.TestCase):
         self.internship.deliverables = [Deliverable(id=8)]
         self.internship.evaluations = [Evaluation(id=9, score=60)]
 
-        result = self.service.finish(COMPANY_ID, INTERNSHIP_ID)
+        result = self.service.finish(COMPANY_USER_ID, INTERNSHIP_ID)
 
         self.assertEqual(Internship.STATUS_FINISHED, self.internship.status)
         self.internship_list.save.assert_called_once_with(self.internship)
@@ -292,25 +306,26 @@ class TestInternshipApplicationService(unittest.TestCase):
     def test_finish_rejects_missing_internship(self):
         self.internship_list.find_by_id.return_value = None
         with self.assertRaisesRegex(ValueError, "Práctica no encontrada"):
-            self.service.finish(COMPANY_ID, INTERNSHIP_ID)
+            self.service.finish(COMPANY_USER_ID, INTERNSHIP_ID)
 
     def test_finish_propagates_domain_rules_and_does_not_save(self):
         with self.assertRaisesRegex(ValueError, "sin entregables"):
-            self.service.finish(COMPANY_ID, INTERNSHIP_ID)
+            self.service.finish(COMPANY_USER_ID, INTERNSHIP_ID)
         self.internship_list.save.assert_not_called()
 
     def test_company_operation_rejects_missing_job_application(self):
         self.recruitment.find_job_application.return_value = None
         with self.assertRaisesRegex(ValueError, "Postulación no encontrada"):
-            self.service.finish(COMPANY_ID, INTERNSHIP_ID)
+            self.service.finish(COMPANY_USER_ID, INTERNSHIP_ID)
         self.recruitment.find_job_posting.assert_not_called()
 
     def test_company_operation_rejects_missing_job_posting(self):
         self.recruitment.find_job_posting.return_value = None
         with self.assertRaisesRegex(ValueError, "Convocatoria no encontrada"):
-            self.service.finish(COMPANY_ID, INTERNSHIP_ID)
+            self.service.finish(COMPANY_USER_ID, INTERNSHIP_ID)
 
     def test_company_operation_rejects_foreign_company(self):
+        self.profiles.find_company_by_user_id.return_value = SimpleNamespace(id=999)
         with self.assertRaisesRegex(ValueError, "no pertenece a esta empresa"):
             self.service.finish(999, INTERNSHIP_ID)
         self.internship_list.save.assert_not_called()

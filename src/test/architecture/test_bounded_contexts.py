@@ -44,7 +44,8 @@ def test_context_only_uses_other_contexts_through_their_api(context):
             if top in CONTEXTS and top != context and module != f"{top}.api":
                 violations.append(f"{rel(path)} -> {module}")
             if top == "bootstrap" and not (
-                module == "bootstrap.dependencies" and "/controllers/" in f"/{rel(path)}"
+                module in ("bootstrap.dependencies", "bootstrap.auth")
+                and "/controllers/" in f"/{rel(path)}"
             ):
                 violations.append(f"{rel(path)} -> {module}")
     assert violations == [], "imports that cross a context boundary:\n" + "\n".join(violations)
@@ -161,3 +162,44 @@ def test_views_and_assets_live_only_in_the_client():
     for folder in ("templates", "static"):
         assert not (MAIN / "bootstrap" / folder).exists(), f"bootstrap/{folder}/ belongs to the client"
         assert (MAIN / "client" / folder).is_dir(), f"client/{folder}/ is missing"
+
+
+def test_controllers_do_not_call_profiles_or_notifications_apis():
+    forbidden_calls = ("get_profiles_api", "get_notifications_api")
+    violations = []
+    for context in CONTEXTS:
+        for path in modules_of(f"{context}/controllers"):
+            source = path.read_text(encoding="utf-8")
+            for call_name in forbidden_calls:
+                if call_name in source:
+                    violations.append(f"{rel(path)} calls {call_name}()")
+    assert violations == [], "controllers must not orchestrate other contexts:\n" + "\n".join(violations)
+
+
+def test_no_silent_except_exception_pass():
+    violations = []
+    for path in sorted(MAIN.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.ExceptHandler)
+                and isinstance(node.type, ast.Name)
+                and node.type.id == "Exception"
+                and len(node.body) == 1
+                and isinstance(node.body[0], ast.Pass)
+            ):
+                violations.append(f"{rel(path)}:{node.lineno}")
+    assert violations == [], "never silence exceptions with except Exception: pass:\n" + "\n".join(violations)
+
+
+def test_controllers_do_not_call_repositories():
+    import re
+
+    violations = []
+    for context in CONTEXTS:
+        for path in modules_of(f"{context}/controllers"):
+            source = path.read_text(encoding="utf-8")
+            matches = re.findall(r"get_[a-z_]+_repository\s*\(", source)
+            for match in matches:
+                violations.append(f"{rel(path)} calls {match})")
+    assert violations == [], "controllers must not access repositories directly:\n" + "\n".join(violations)

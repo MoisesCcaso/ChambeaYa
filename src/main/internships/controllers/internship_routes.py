@@ -7,12 +7,13 @@ from flask import (
     jsonify,
     request,
     send_from_directory,
-    session,
+    g,
 )
 from werkzeug.utils import secure_filename
 
+from bootstrap.auth import auth_required
 from bootstrap.dependencies import container
-from shared.http_messages import NOT_AUTHENTICATED, COMPANY_NOT_FOUND
+from internships.messages import NOT_AUTHENTICATED
 
 
 internship_bp = Blueprint("practica", __name__, url_prefix="/practicas")
@@ -57,31 +58,23 @@ def serialize_evaluation(evaluation):
 
 
 def get_authenticated_user_id():
-    return session.get("usuario_id")
-
-
-def get_authenticated_company():
-    user_id = get_authenticated_user_id()
-    if user_id is None:
-        return None
-    return container.get_profiles_api().find_company_by_user_id(user_id)
+    return g.usuario_id
 
 
 @internship_bp.post("")
+@auth_required
 def start_internship():
     user_id = get_authenticated_user_id()
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
-    company = get_authenticated_company()
-    if company is None:
-        return jsonify({"error": COMPANY_NOT_FOUND}), 403
 
     job_application_id = (request.get_json(silent=True) or {}).get("postulacion_id")
-    internship = build_internship_service().start_internship(company.id, job_application_id)
+    internship = build_internship_service().start_internship(user_id, job_application_id)
     return jsonify(serialize_internship(internship)), 201
 
 
 @internship_bp.get("")
+@auth_required
 def list_internships():
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -91,6 +84,7 @@ def list_internships():
 
 
 @internship_bp.get("/<int:internship_id>")
+@auth_required
 def get_internship(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -100,22 +94,20 @@ def get_internship(internship_id):
 
 
 @internship_bp.post("/<int:internship_id>/evaluar")
+@auth_required
 def register_evaluation(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
 
-    company = get_authenticated_company()
-    if company is None:
-        return jsonify({"error": COMPANY_NOT_FOUND}), 403
-
     payload = request.get_json(silent=True) or {}
-    internship = build_internship_service().evaluate(company.id, internship_id, payload.get("puntaje"))
+    internship = build_internship_service().evaluate(user_id, internship_id, payload.get("puntaje"))
     data = serialize_internship(internship)
     return jsonify(data), 201
 
 
 @internship_bp.post("/<int:internship_id>/entregables")
+@auth_required
 def upload_deliverable(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -150,6 +142,7 @@ def upload_deliverable(internship_id):
 
 
 @internship_bp.get("/<int:internship_id>/entregables")
+@auth_required
 def get_deliverables_history(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -161,6 +154,7 @@ def get_deliverables_history(internship_id):
 
 
 @internship_bp.get("/<int:internship_id>/evaluaciones")
+@auth_required
 def get_evaluations_history(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -174,6 +168,7 @@ def get_evaluations_history(internship_id):
 @internship_bp.delete(
     "/<int:internship_id>/entregables/<int:deliverable_id>"
 )
+@auth_required
 def delete_deliverable(internship_id, deliverable_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -197,15 +192,13 @@ def delete_deliverable(internship_id, deliverable_id):
 @internship_bp.delete(
     "/<int:internship_id>/evaluaciones/<int:evaluation_id>"
 )
+@auth_required
 def delete_evaluation(internship_id, evaluation_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
-    company = get_authenticated_company()
-    if company is None:
-        return jsonify({"error": COMPANY_NOT_FOUND}), 403
     data = serialize_evaluation(
-        build_internship_service().delete_evaluation(company.id, internship_id, evaluation_id)
+        build_internship_service().delete_evaluation(user_id, internship_id, evaluation_id)
     )
     return jsonify(data), 200
 
@@ -213,6 +206,7 @@ def delete_evaluation(internship_id, evaluation_id):
 @internship_bp.get(
     "/<int:internship_id>/entregables/<int:deliverable_id>/archivo"
 )
+@auth_required
 def download_deliverable(internship_id, deliverable_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -234,13 +228,10 @@ def download_deliverable(internship_id, deliverable_id):
 
 
 @internship_bp.post("/<int:internship_id>/finalizar")
+@auth_required
 def finish_internship(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
-    company = get_authenticated_company()
-    if company is None:
-        return jsonify({"error": COMPANY_NOT_FOUND}), 403
-
-    data = serialize_internship(build_internship_service().finish(company.id, internship_id))
+    data = serialize_internship(build_internship_service().finish(user_id, internship_id))
     return jsonify(data), 200

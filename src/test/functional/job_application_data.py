@@ -10,6 +10,7 @@ import json
 from http.cookiejar import CookieJar
 from urllib import request
 from urllib.error import HTTPError
+from urllib.request import HTTPCookieProcessor
 
 try:
     from . import auth_data
@@ -21,20 +22,24 @@ COMPANY_PASSWORD = "Demo1234"
 
 
 class ApiSession:
-    """HTTP client with session cookies to call the ChambeaYa API."""
+    """HTTP client with a bearer token to call the ChambeaYa API."""
 
     def __init__(self, api_url: str):
         self.api_url = api_url.rstrip("/")
-        self._opener = request.build_opener(
-            request.HTTPCookieProcessor(CookieJar())
-        )
+        self.access_token = None
+        self.opener = request.build_opener(HTTPCookieProcessor(CookieJar()))
 
     def call(self, method: str, path: str, payload: dict | None = None):
         """Sends the request and returns ``(http_status, json_body)``."""
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
         headers = {"Content-Type": "application/json"}
-        if method != "GET":
-            headers["X-CSRFToken"] = auth_data.csrf_token(self._opener, self.api_url)
+        if method.upper() in {"POST", "PUT", "PATCH", "DELETE"}:
+            with self.opener.open(
+                f"{self.api_url}/auth/csrf-token", timeout=10
+            ) as csrf_response:
+                headers["X-CSRFToken"] = json.load(csrf_response)["csrf_token"]
+        if self.access_token:
+            headers["Authorization"] = f"Bearer {self.access_token}"
         req = request.Request(
             f"{self.api_url}{path}",
             data=data,
@@ -42,8 +47,11 @@ class ApiSession:
             method=method,
         )
         try:
-            with self._opener.open(req, timeout=10) as response:
-                return response.status, json.load(response)
+            with self.opener.open(req, timeout=10) as response:
+                body = json.load(response)
+                if path == "/auth/login" and response.status == 200:
+                    self.access_token = body.get("access_token")
+                return response.status, body
         except HTTPError as error:
             body = error.read().decode("utf-8", errors="replace")
             try:

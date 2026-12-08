@@ -1,3 +1,5 @@
+from flask_swagger_ui import get_swaggerui_blueprint
+
 from identity.controllers.auth_routes import auth_bp
 from certification.controllers.certificate_routes import certificate_bp
 from bootstrap.health_routes import health_bp
@@ -11,6 +13,12 @@ from bootstrap.openapi import openapi_json
 
 
 def register_routes(app):
+    swagger_ui = get_swaggerui_blueprint(
+        "/docs",
+        "/openapi.json",
+        config={"app_name": "ChambeaYa REST API"},
+    )
+    app.register_blueprint(swagger_ui)
     app.register_blueprint(auth_bp)
     app.register_blueprint(certificate_bp)
     app.register_blueprint(job_posting_bp)

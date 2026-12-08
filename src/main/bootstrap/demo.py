@@ -26,8 +26,8 @@ DEMO_COMPANY_EMAIL = "empresa@demo.local"
 DEMO_DELIVERABLE_NAME = "informe-avance-demo.pdf"
 
 
-def _json_list(values):
-    return json.dumps(values, ensure_ascii=False)
+def _as_list(values):
+    return list(values or [])
 
 
 def _create_demo_pdf():
@@ -87,8 +87,8 @@ def seed_demo_data(password):
         last_names="Quispe",
         dni="72483915",
         university_id_card="202612345",
-        skills=_json_list(["Python", "Flask", "SQL", "Git", "Análisis de datos"]),
-        education=_json_list(
+        skills=_as_list(["Python", "Flask", "SQL", "Git", "Análisis de datos"]),
+        education=_as_list(
             ["Ingeniería de Sistemas · Universidad Nacional de San Agustín"]
         ),
         reputation_score=75.0,
@@ -110,8 +110,8 @@ def seed_demo_data(password):
             "Apoyo en el desarrollo de servicios web, pruebas y documentación "
             "de una plataforma empresarial."
         ),
-        required_skills=_json_list(["Python", "Flask", "SQL"]),
-        benefits=_json_list(["Mentoría técnica", "Horario flexible", "Constancia"]),
+        required_skills=_as_list(["Python", "Flask", "SQL"]),
+        benefits=_as_list(["Mentoría técnica", "Horario flexible", "Constancia"]),
         status="publicada",
         published_at=now - timedelta(days=12),
     )
@@ -122,8 +122,8 @@ def seed_demo_data(password):
             "Preparación de datos, consultas SQL y elaboración de reportes "
             "para apoyar decisiones operativas."
         ),
-        required_skills=_json_list(["SQL", "Python", "Análisis de datos"]),
-        benefits=_json_list(["Capacitación", "Modalidad híbrida"]),
+        required_skills=_as_list(["SQL", "Python", "Análisis de datos"]),
+        benefits=_as_list(["Capacitación", "Modalidad híbrida"]),
         status="publicada",
         published_at=now - timedelta(days=5),
     )
@@ -134,8 +134,8 @@ def seed_demo_data(password):
             "Ejecución de pruebas funcionales y documentación de incidencias "
             "en aplicaciones web."
         ),
-        required_skills=_json_list(["Git", "SQL"]),
-        benefits=_json_list(["Mentoría", "Horario flexible"]),
+        required_skills=_as_list(["Git", "SQL"]),
+        benefits=_as_list(["Mentoría", "Horario flexible"]),
         status="publicada",
         published_at=now - timedelta(days=2),
     )
@@ -143,8 +143,8 @@ def seed_demo_data(password):
         company_id=company.id,
         title="Practicante de soporte de productos digitales",
         description="Borrador preparado para demostrar la edición y publicación.",
-        required_skills=_json_list(["Comunicación", "Git"]),
-        benefits=_json_list(["Capacitación"]),
+        required_skills=_as_list(["Comunicación", "Git"]),
+        benefits=_as_list(["Capacitación"]),
         status="borrador",
     )
     db.session.add_all(
@@ -193,7 +193,7 @@ def seed_demo_data(password):
                 intern_id=practitioner.id,
                 job_posting_id=data_opening.id,
                 match_score=100.0,
-                matched_skills=_json_list(
+                matched_skills=_as_list(
                     ["python", "sql", "análisis de datos"]
                 ),
             ),
@@ -201,7 +201,7 @@ def seed_demo_data(password):
                 intern_id=practitioner.id,
                 job_posting_id=qa_opening.id,
                 match_score=100.0,
-                matched_skills=_json_list(["git", "sql"]),
+                matched_skills=_as_list(["git", "sql"]),
             ),
             NotificationModel(
                 recipient_user_id=practitioner_user.id,

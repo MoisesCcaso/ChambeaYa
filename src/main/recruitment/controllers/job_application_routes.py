@@ -1,7 +1,8 @@
-from flask import Blueprint, current_app, jsonify, session
+from flask import Blueprint, jsonify, g
 
+from bootstrap.auth import auth_required
 from bootstrap.dependencies import container
-from shared.http_messages import NOT_AUTHENTICATED, COMPANY_NOT_FOUND
+from recruitment.messages import NOT_AUTHENTICATED
 
 
 job_application_bp = Blueprint("postulacion", __name__, url_prefix="/postulaciones")
@@ -53,17 +54,11 @@ def serialize_candidate(job_application, intern, internship):
 
 
 def get_authenticated_user_id():
-    return session.get("usuario_id")
-
-
-def get_authenticated_company():
-    user_id = get_authenticated_user_id()
-    if user_id is None:
-        return None
-    return container.get_profiles_api().find_company_by_user_id(user_id)
+    return g.usuario_id
 
 
 @job_application_bp.post("/convocatorias/<int:job_posting_id>")
+@auth_required
 def apply_to_job_posting(job_posting_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -73,6 +68,7 @@ def apply_to_job_posting(job_posting_id):
 
 
 @job_application_bp.get("/me")
+@auth_required
 def list_my_job_applications():
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -85,14 +81,13 @@ def list_my_job_applications():
 
 
 @job_application_bp.get("/convocatorias/<int:job_posting_id>")
+@auth_required
 def list_job_posting_applications(job_posting_id):
-    company = get_authenticated_company()
-    if get_authenticated_user_id() is None:
+    user_id = get_authenticated_user_id()
+    if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
-    if company is None:
-        return jsonify({"error": COMPANY_NOT_FOUND}), 403
     results = build_job_application_service().list_for_job_posting(
-        company.id, job_posting_id
+        user_id, job_posting_id
     )
     return jsonify([
         serialize_candidate(r.job_application, r.intern, r.internship)
@@ -101,47 +96,30 @@ def list_job_posting_applications(job_posting_id):
 
 
 @job_application_bp.post("/<int:job_application_id>/seleccionar")
+@auth_required
 def select_job_application(job_application_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
 
-    company = get_authenticated_company()
-    if company is None:
-        return jsonify({"error": COMPANY_NOT_FOUND}), 403
-
-    job_application = build_job_application_service().select_candidate(company.id, job_application_id)
+    job_application = build_job_application_service().select_candidate(user_id, job_application_id)
 
     return jsonify(serialize_job_application(job_application)), 200
 
 
 @job_application_bp.post("/<int:job_application_id>/rechazar")
+@auth_required
 def reject_job_application(job_application_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
 
-    company = get_authenticated_company()
-    if company is None:
-        return jsonify({"error": COMPANY_NOT_FOUND}), 403
-
-    job_application = build_job_application_service().reject_candidate(company.id, job_application_id)
-    data = serialize_job_application(job_application)
-
-    intern = container.get_profiles_api().find_intern_by_id(
-        data["practicante_id"]
-    )
-    if intern:
-        container.get_notifications_api().notify(
-            recipient_user_id=intern.user_id,
-            notification_type="POSTULACION_RECHAZADA",
-            message="Tu postulación no fue seleccionada",
-            metadata={"postulacion_id": job_application_id},
-        )
-    return jsonify(data), 200
+    job_application = build_job_application_service().reject_candidate(user_id, job_application_id)
+    return jsonify(serialize_job_application(job_application)), 200
 
 
 @job_application_bp.post("/<int:job_application_id>/cancelar")
+@auth_required
 def cancel_job_application(job_application_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -153,29 +131,12 @@ def cancel_job_application(job_application_id):
 
 
 @job_application_bp.post("/<int:job_application_id>/reconsiderar")
+@auth_required
 def reconsider_job_application(job_application_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
-    company = get_authenticated_company()
-    if company is None:
-        return jsonify({"error": COMPANY_NOT_FOUND}), 403
     data = serialize_job_application(
-        build_job_application_service().reconsider_candidate(company.id, job_application_id)
+        build_job_application_service().reconsider_candidate(user_id, job_application_id)
     )
-    try:
-        intern = container.get_profiles_api().find_intern_by_id(
-            data["practicante_id"]
-        )
-        if intern:
-            container.get_notifications_api().notify(
-                recipient_user_id=intern.user_id,
-                notification_type="POSTULACION_RECONSIDERADA",
-                message="La empresa volvió a considerar tu postulación",
-                metadata={"postulacion_id": job_application_id},
-            )
-    except Exception:
-        current_app.logger.exception(
-            "No se pudo crear la notificación de postulación reconsiderada"
-        )
     return jsonify(data), 200

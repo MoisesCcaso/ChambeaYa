@@ -11,6 +11,7 @@ import uuid
 from http.cookiejar import CookieJar
 from urllib import request
 from urllib.error import HTTPError
+from urllib.request import HTTPCookieProcessor
 
 VALID_PASSWORD = "Abcd1234"
 
@@ -20,23 +21,17 @@ def unique_email() -> str:
     return f"func-{uuid.uuid4().hex[:12]}@test.local"
 
 
-def csrf_token(opener, api_url: str) -> str:
-    """Asks the API for a CSRF token bound to the ``opener`` session."""
-    with opener.open(f"{api_url.rstrip('/')}/auth/csrf-token", timeout=10) as response:
-        token = json.load(response).get("csrf_token")
-    assert token, "La API no devolvió el token CSRF"
-    return token
-
-
 def _post(api_url: str, path: str, payload: dict) -> dict:
     """Sends a JSON POST to the API and returns the decoded body."""
-    opener = request.build_opener(request.HTTPCookieProcessor(CookieJar()))
+    opener = request.build_opener(HTTPCookieProcessor(CookieJar()))
+    with opener.open(f"{api_url.rstrip('/')}/auth/csrf-token", timeout=10) as response:
+        csrf_token = json.load(response)["csrf_token"]
     req = request.Request(
         f"{api_url.rstrip('/')}{path}",
         data=json.dumps(payload).encode("utf-8"),
         headers={
             "Content-Type": "application/json",
-            "X-CSRFToken": csrf_token(opener, api_url),
+            "X-CSRFToken": csrf_token,
         },
         method="POST",
     )

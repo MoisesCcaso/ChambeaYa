@@ -3,10 +3,33 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from flask.testing import FlaskClient
 from bootstrap.app import create_app
 from shared.database import db
 from identity.infrastructure.smtp_auth_email_sender import SmtpAuthEmailSender
 from identity.infrastructure.sqlalchemy_user_repository import SqlAlchemyUserRepository
+
+
+class AuthenticatedTestClient(FlaskClient):
+    """Carries the JWT returned by login through integration-test requests."""
+
+    access_token = None
+
+    def open(self, *args, **kwargs):
+        headers = kwargs.setdefault("headers", {})
+        method = kwargs.get("method", "GET").upper()
+        if method in {"POST", "PUT", "PATCH", "DELETE"} and "X-CSRFToken" not in headers:
+            csrf_response = super().open("/auth/csrf-token", method="GET")
+            headers["X-CSRFToken"] = csrf_response.get_json()["csrf_token"]
+        if self.access_token:
+            headers.setdefault("Authorization", f"Bearer {self.access_token}")
+        response = super().open(*args, **kwargs)
+        path = response.request.path
+        if path == "/auth/login" and response.status_code == 200:
+            self.access_token = response.get_json().get("access_token")
+        elif path == "/auth/logout" and response.status_code == 200:
+            self.access_token = None
+        return response
 
 
 class BackendIntegrationTest(unittest.TestCase):
@@ -17,6 +40,7 @@ class BackendIntegrationTest(unittest.TestCase):
             SECRET_KEY="testing-secret",
             UPLOAD_FOLDER=self.uploads.name,
         )
+        self.app.test_client_class = AuthenticatedTestClient
         with self.app.app_context():
             db.create_all()
         self.company = self.app.test_client()
@@ -57,12 +81,17 @@ class BackendIntegrationTest(unittest.TestCase):
             200,
             json={"token": registered["activation_token"]},
         )
-        self.request(
+        login_response = self.request(
             client,
             "post",
             "/auth/login",
             200,
             json={"email": email, "password": password},
+        )
+        self.assertTrue(login_response.get_json().get("access_token"))
+        self.assertEqual(
+            registered["id"],
+            self.request(client, "get", "/auth/me", 200).get_json()["id"],
         )
         return registered
 

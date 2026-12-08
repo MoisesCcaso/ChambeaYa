@@ -2,8 +2,9 @@ from typing import Final
 
 from recruitment.domain.job_posting import JobPosting
 from recruitment.domain.job_application import JobApplication
-from shared.error_messages import JOB_POSTING_NOT_FOUND, JOB_APPLICATION_NOT_FOUND
 from recruitment.application.dtos import CandidateDTO, JobApplicationDetailDTO
+from recruitment.messages import COMPANY_NOT_FOUND, JOB_APPLICATION_NOT_FOUND, JOB_POSTING_NOT_FOUND
+from shared.domain_events import CandidateReconsidered, CandidateRejected, CandidateSelected
 from shared.errors import ConflictError, ForbiddenError, NotFoundError
 
 INTERN_PROFILE_NOT_FOUND: Final = "Perfil de practicante no encontrado"
@@ -16,13 +17,13 @@ class JobApplicationService:
         job_posting_repository=None,
         profiles=None,
         internships=None,
-        notifications=None,
+        event_bus=None,
     ):
         self.job_application_repository = job_application_repository
         self.job_posting_repository = job_posting_repository
         self.profiles = profiles
         self.internships = internships
-        self.notifications = notifications
+        self.event_bus = event_bus
 
     def apply(self, user_id, job_posting_id):
         self._require_repositories()
@@ -69,9 +70,10 @@ class JobApplicationService:
             )
         ]
 
-    def list_for_job_posting(self, company_id, job_posting_id):
+    def list_for_job_posting(self, user_id, job_posting_id):
         self._require_repositories()
-        self._require_owned_job_posting(company_id, job_posting_id)
+        company = self._require_company(user_id)
+        self._require_owned_job_posting(company.id, job_posting_id)
         return [
             CandidateDTO(
                 job_application,
@@ -83,15 +85,16 @@ class JobApplicationService:
             )
         ]
 
-    def select_candidate(self, company_id, job_application_id):
+    def select_candidate(self, user_id, job_application_id):
         self._require_repositories()
+        company = self._require_company(user_id)
         job_application = self.job_application_repository.find_by_id(job_application_id)
         if job_application is None:
             raise NotFoundError(JOB_APPLICATION_NOT_FOUND)
         job_posting = self.job_posting_repository.find_by_id(job_application.job_posting_id)
         if job_posting is None:
             raise NotFoundError(JOB_POSTING_NOT_FOUND)
-        if job_posting.company_id != company_id:
+        if job_posting.company_id != company.id:
             raise ForbiddenError("La convocatoria no pertenece a esta empresa")
 
         others = self.job_application_repository.find_by_job_posting_id(
@@ -123,42 +126,30 @@ class JobApplicationService:
                 rejected_ones.append(other)
         saved_items = self.job_application_repository.save_all(modified)
         selected = saved_items[0]
-        self._notify_selection(selected, rejected_ones)
+        if self.event_bus is not None:
+            self.event_bus.publish(
+                CandidateSelected(job_application_id=selected.id, intern_id=selected.intern_id)
+            )
+            for rejected in rejected_ones:
+                self.event_bus.publish(
+                    CandidateRejected(job_application_id=rejected.id, intern_id=rejected.intern_id)
+                )
         return selected
 
-
-    def _notify_selection(self, selected, rejected_ones):
-        if self.notifications is None or self.profiles is None:
-            return
-        try:
-            intern = self.profiles.find_intern_by_id(selected.intern_id)
-            if intern and getattr(intern, "user_id", None):
-                self.notifications.notify(
-                    recipient_user_id=intern.user_id,
-                    notification_type="POSTULACION_SELECCIONADA",
-                    message="Has sido seleccionado para una convocatoria",
-                    metadata={"postulacion_id": selected.id},
-                )
-            for rejected in rejected_ones:
-                other_intern = self.profiles.find_intern_by_id(rejected.intern_id)
-                if other_intern and getattr(other_intern, "user_id", None):
-                    self.notifications.notify(
-                        recipient_user_id=other_intern.user_id,
-                        notification_type="POSTULACION_RECHAZADA",
-                        message="Tu postulación no fue seleccionada",
-                        metadata={"postulacion_id": rejected.id},
-                    )
-        except Exception:
-            pass
-
-    def reject_candidate(self, company_id, job_application_id):
+    def reject_candidate(self, user_id, job_application_id):
         self._require_repositories()
+        company = self._require_company(user_id)
         job_application = self.job_application_repository.find_by_id(job_application_id)
         if job_application is None:
             raise NotFoundError(JOB_APPLICATION_NOT_FOUND)
-        self._require_owned_job_posting(company_id, job_application.job_posting_id)
+        self._require_owned_job_posting(company.id, job_application.job_posting_id)
         job_application.reject()
-        return self.job_application_repository.save(job_application)
+        saved = self.job_application_repository.save(job_application)
+        if self.event_bus is not None:
+            self.event_bus.publish(
+                CandidateRejected(job_application_id=saved.id, intern_id=saved.intern_id)
+            )
+        return saved
 
     def cancel(self, user_id, job_application_id):
         self._require_repositories()
@@ -173,18 +164,30 @@ class JobApplicationService:
         job_application.cancel()
         return self.job_application_repository.save(job_application)
 
-    def reconsider_candidate(self, company_id, job_application_id):
+    def reconsider_candidate(self, user_id, job_application_id):
         self._require_repositories()
+        company = self._require_company(user_id)
         job_application = self.job_application_repository.find_by_id(job_application_id)
         if job_application is None:
             raise NotFoundError(JOB_APPLICATION_NOT_FOUND)
-        self._require_owned_job_posting(company_id, job_application.job_posting_id)
+        self._require_owned_job_posting(company.id, job_application.job_posting_id)
         if self.internships.find_by_job_application_id(job_application.id) is not None:
             raise ConflictError(
                 "No se puede cambiar la decisión porque la práctica ya fue iniciada"
             )
         job_application.reconsider()
-        return self.job_application_repository.save(job_application)
+        saved = self.job_application_repository.save(job_application)
+        if self.event_bus is not None:
+            self.event_bus.publish(
+                CandidateReconsidered(job_application_id=saved.id, intern_id=saved.intern_id)
+            )
+        return saved
+
+    def _require_company(self, user_id):
+        company = self.profiles.find_company_by_user_id(user_id)
+        if company is None:
+            raise ForbiddenError(COMPANY_NOT_FOUND)
+        return company
 
     def _require_owned_job_posting(self, company_id, job_posting_id):
         job_posting = self.job_posting_repository.find_by_id(job_posting_id)
