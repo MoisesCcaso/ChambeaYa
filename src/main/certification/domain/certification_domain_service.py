@@ -1,13 +1,13 @@
 from certification.domain.certificate import Certificate
 from certification.domain.qr_code import QrCode
-from internships.api import Internship
+from internships.api import InternshipRef
 from shared.errors import ConflictError
 
 class CertificationDomainService:
     def generate_certificate(self, internship, intern, job_posting):
-        if internship.status != Internship.STATUS_FINISHED:
+        if internship.status != InternshipRef.STATUS_FINISHED:
             raise ConflictError("Solo se puede certificar una práctica finalizada")
-        if not any(evaluation.is_approved() for evaluation in internship.evaluations):
+        if not internship.has_approved_evaluation:
             raise ConflictError("La práctica no tiene una evaluación aprobada")
 
         content = self._build_content(intern, job_posting)
