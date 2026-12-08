@@ -34,6 +34,7 @@ class TestMatchingApplicationService(TestCase):
         self.profiles.find_intern_by_user_id.return_value = self.intern
         self.recruitment.list_job_postings.return_value = self.job_postings
         self.matching_domain_service.filter_job_postings.return_value = self.results
+        self.suggestion_repository.find_by_intern_id.return_value = []
 
         self.service = MatchingApplicationService(
             suggestion_repository=self.suggestion_repository,
@@ -139,6 +140,40 @@ class TestMatchingApplicationService(TestCase):
         # Entonces el cálculo de matching concluye normalmente sin propagar la excepción
         self.assertIs(self.results, results)
         failing_handler.assert_called_once()
+
+    def test_bdd_two_consecutive_calculations_without_changes_notify_only_once(self):
+        from shared.domain_events import SuggestionsCalculated
+
+        # Dado un practicante sin sugerencias previas y un bus de eventos
+        event_bus = Mock()
+        self.service.event_bus = event_bus
+        self.suggestion_repository.find_by_intern_id.side_effect = [
+            [],
+            [self.result_1.suggestion, self.result_2.suggestion],
+        ]
+
+        # Cuando calcula sus sugerencias dos veces seguidas sin cambios
+        self.service.calculate_for_intern(user_id=5)
+        self.service.calculate_for_intern(user_id=5)
+
+        # Entonces solo se publica una notificación (la primera vez)
+        event_bus.publish.assert_called_once_with(SuggestionsCalculated(user_id=5))
+
+    def test_bdd_new_suggestion_appears_on_second_calculation_notifies_again(self):
+        from shared.domain_events import SuggestionsCalculated
+
+        # Dado un practicante que ya tenía la sugerencia 31 persistida
+        event_bus = Mock()
+        self.service.event_bus = event_bus
+        self.suggestion_repository.find_by_intern_id.return_value = [
+            self.result_1.suggestion
+        ]
+
+        # Cuando calcula y aparece una nueva sugerencia (convocatoria 32)
+        self.service.calculate_for_intern(user_id=5)
+
+        # Entonces sí publica nuevamente el evento SuggestionsCalculated
+        event_bus.publish.assert_called_once_with(SuggestionsCalculated(user_id=5))
 
 
 if __name__ == "__main__":
