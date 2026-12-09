@@ -14,5 +14,3 @@ class JobPostingModel(TimestampMixin, db.Model):
     status = db.Column("estado", db.String(40), nullable=False, default="borrador")
     published_at = db.Column("fecha_publicacion", db.DateTime(timezone=True), nullable=True)
     closing_date = db.Column("fecha_cierre", db.DateTime(timezone=True), nullable=True)
-
-    company = db.relationship("CompanyModel", back_populates="job_postings")

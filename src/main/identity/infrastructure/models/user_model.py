@@ -14,16 +14,3 @@ class UserModel(TimestampMixin, db.Model):
     activation_token_expires_at = db.Column(db.DateTime(timezone=True), nullable=True)
     password_reset_token = db.Column(db.String(255), unique=True, nullable=True, index=True)
     password_reset_expires_at = db.Column(db.DateTime(timezone=True), nullable=True)
-
-    intern = db.relationship(
-        "InternModel",
-        back_populates="user",
-        uselist=False,
-        cascade="all, delete-orphan",
-    )
-    company = db.relationship(
-        "CompanyModel",
-        back_populates="user",
-        uselist=False,
-        cascade="all, delete-orphan",
-    )
