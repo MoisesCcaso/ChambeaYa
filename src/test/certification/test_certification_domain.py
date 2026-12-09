@@ -13,16 +13,19 @@ from certification.domain.pdf_file import PdfFile
 from certification.domain.certification_domain_service import CertificationDomainService
 from certification.domain.certificate import Certificate
 from certification.domain.qr_code import QrCode
-from internships.domain.evaluation import Evaluation
-from internships.domain.internship import Internship
+from internships.api import InternshipRef
 
 UUID4_PATH = "certification.domain.qr_code.uuid4"
 
 
-def _internship(status=Internship.STATUS_FINISHED, scores=(80,), internship_id=7):
-    evaluations = [Evaluation(internship_id=internship_id, score=p) for p in scores]
-    return Internship(id=internship_id, job_application_id=1, intern_id=2,
-                    status=status, evaluations=evaluations)
+def _internship(status=InternshipRef.STATUS_FINISHED, scores=(80,), internship_id=7):
+    return InternshipRef(
+        id=internship_id,
+        job_application_id=1,
+        intern_id=2,
+        status=status,
+        has_approved_evaluation=any(score >= 60 for score in scores),
+    )
 
 
 def _certificate_data():
@@ -48,7 +51,7 @@ class TestCertificationDomainService(unittest.TestCase):
         self.assertIn("Practicas de Backend", certificate.document.content)
 
     def test_rejects_internship_in_progress(self):
-        internship = _internship(status=Internship.STATUS_IN_PROGRESS)
+        internship = _internship(status="EN_CURSO")
         with self.assertRaises(ValueError):
             self.service.generate_certificate(internship, self.intern, self.job_posting)
 

@@ -14,9 +14,8 @@ from certification.domain.pdf_file import PdfFile
 from certification.domain.qr_code import QrCode
 from recruitment.api import RecruitmentApi
 from profiles.api import ProfilesApi
-from internships.domain.evaluation import Evaluation
 from internships.api import InternshipsApi
-from internships.domain.internship import Internship
+from internships.api import InternshipRef
 from shared.errors import ConflictError, ForbiddenError, NotFoundError
 
 COMPANY_USER_ID = 100
@@ -39,10 +38,9 @@ class TestCertificationService(unittest.TestCase):
             renderer=self.renderer,
         )
 
-        self.internship = Internship(
+        self.internship = InternshipRef(
             id=INTERNSHIP_ID, job_application_id=20, intern_id=30,
-            status=Internship.STATUS_FINISHED,
-            evaluations=[Evaluation(internship_id=INTERNSHIP_ID, score=90)],
+            status=InternshipRef.STATUS_FINISHED, has_approved_evaluation=True,
         )
         self.job_application = SimpleNamespace(id=20, job_posting_id=40)
         self.job_posting = SimpleNamespace(id=40, company_id=COMPANY_ID, title="Practicas QA")
@@ -147,7 +145,11 @@ class TestCertificationService(unittest.TestCase):
             self.service.issue_certificate(COMPANY_ID, INTERNSHIP_ID)
 
     def test_unfinished_internship_is_neither_certified_nor_saved(self):
-        self.internship.status = Internship.STATUS_IN_PROGRESS
+        self.internship = InternshipRef(
+            id=INTERNSHIP_ID, job_application_id=20, intern_id=30,
+            status="EN_CURSO", has_approved_evaluation=True,
+        )
+        self.internships.find_internship.return_value = self.internship
         with self.assertRaises(ValueError):
             self.service.issue_certificate(COMPANY_ID, INTERNSHIP_ID)
         self.certificates.save.assert_not_called()

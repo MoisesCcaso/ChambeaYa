@@ -1,6 +1,6 @@
 from typing import Final
 
-from recruitment.api import JobApplication
+from recruitment.api import JobApplicationRef
 from internships.domain.internship import Internship
 from internships.messages import COMPANY_NOT_FOUND, JOB_APPLICATION_NOT_FOUND, JOB_POSTING_NOT_FOUND
 from shared.domain_events import InternshipEvaluated
@@ -22,7 +22,7 @@ class InternshipApplicationService:
         job_application = self.recruitment.find_job_application(job_application_id)
         if job_application is None:
             raise NotFoundError(JOB_APPLICATION_NOT_FOUND)
-        if job_application.status != JobApplication.STATUS_SELECTED:
+        if job_application.status != JobApplicationRef.STATUS_SELECTED:
             raise ConflictError("La postulación debe estar seleccionada para iniciar la práctica")
 
         job_posting = self.recruitment.find_job_posting(job_application.job_posting_id)
