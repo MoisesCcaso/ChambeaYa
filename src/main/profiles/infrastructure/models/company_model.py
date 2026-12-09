@@ -10,10 +10,3 @@ class CompanyModel(TimestampMixin, db.Model):
     legal_name = db.Column("razon_social", db.String(180), nullable=True)
     ruc = db.Column(db.String(20), unique=True, nullable=False)
     verified = db.Column("verificada", db.Boolean, nullable=False, default=False)
-
-    user = db.relationship("UserModel", back_populates="company")
-    job_postings = db.relationship(
-        "JobPostingModel",
-        back_populates="company",
-        cascade="all, delete-orphan",
-    )

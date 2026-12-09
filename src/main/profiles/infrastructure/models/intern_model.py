@@ -15,5 +15,3 @@ class InternModel(TimestampMixin, db.Model):
     education = db.Column("formacion_educativa", JsonList(), nullable=True)
     reputation_score = db.Column("score_reputacion", db.Float, nullable=False, default=0.0)
     identity_verified = db.Column("identidad_verificada", db.Boolean, nullable=False, default=False)
-
-    user = db.relationship("UserModel", back_populates="intern")
