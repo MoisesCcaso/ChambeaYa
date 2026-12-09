@@ -6,7 +6,7 @@ class InternModel(TimestampMixin, db.Model):
     __tablename__ = "practicantes"
 
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column("usuario_id", db.Integer, db.ForeignKey("usuarios.id"), unique=True, nullable=False)
+    user_id = db.Column("usuario_id", db.Integer, unique=True, nullable=False, index=True)
     first_names = db.Column("nombres", db.String(120), nullable=True)
     last_names = db.Column("apellidos", db.String(120), nullable=True)
     dni = db.Column(db.String(20), unique=True, nullable=True)
