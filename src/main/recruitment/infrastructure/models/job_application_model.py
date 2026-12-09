@@ -14,5 +14,5 @@ class JobApplicationModel(TimestampMixin, db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     job_posting_id = db.Column("convocatoria_id", db.Integer, db.ForeignKey("convocatorias.id"), nullable=False)
-    intern_id = db.Column("practicante_id", db.Integer, db.ForeignKey("practicantes.id"), nullable=False)
+    intern_id = db.Column("practicante_id", db.Integer, nullable=False, index=True)
     status = db.Column("estado", db.String(40), nullable=False, default="pendiente")

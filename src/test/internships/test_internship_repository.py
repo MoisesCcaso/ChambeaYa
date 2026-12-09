@@ -28,24 +28,30 @@ def internship_data(app_context):
         role="practicante",
         status="activo",
     )
-    intern = InternModel(user=intern_user)
     company_user = UserModel(
         email="empresa-repository@test.local",
         password_hash="hash",
         role="empresa",
         status="activo",
     )
+    db.session.add_all([intern_user, company_user])
+    db.session.flush()
+
+    intern = InternModel(user_id=intern_user.id)
     company = CompanyModel(
-        user=company_user,
+        user_id=company_user.id,
         legal_name="Empresa de prueba",
         ruc="20123456789",
     )
+    db.session.add_all([intern, company])
+    db.session.flush()
+
     job_posting = JobPostingModel(
-        company=company,
+        company_id=company.id,
         title="Prácticas de desarrollo",
         status="publicada",
     )
-    db.session.add_all([intern, job_posting])
+    db.session.add(job_posting)
     db.session.flush()
 
     job_application = JobApplicationModel(

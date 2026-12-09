@@ -91,50 +91,64 @@ class JobApplicationService:
         job_application = self.job_application_repository.find_by_id(job_application_id)
         if job_application is None:
             raise NotFoundError(JOB_APPLICATION_NOT_FOUND)
-        job_posting = self.job_posting_repository.find_by_id(job_application.job_posting_id)
-        if job_posting is None:
-            raise NotFoundError(JOB_POSTING_NOT_FOUND)
-        if job_posting.company_id != company.id:
-            raise ForbiddenError("La convocatoria no pertenece a esta empresa")
+        self._require_owned_job_posting(company.id, job_application.job_posting_id)
 
         others = self.job_application_repository.find_by_job_posting_id(
             job_application.job_posting_id
         )
-        for other in others:
+        self._ensure_no_started_selected_application(job_application, others)
+
+        job_application.select()
+        rejected_ones = self._reject_other_candidates(job_application, others)
+        saved_items = self.job_application_repository.save_all(
+            [job_application, *rejected_ones]
+        )
+        selected = saved_items[0]
+        self._publish_selection_events(selected, rejected_ones)
+        return selected
+
+    def _ensure_no_started_selected_application(self, selected_application, applications):
+        for application in applications:
+            if application.id == selected_application.id:
+                continue
             if (
-                other.id != job_application.id
-                and other.status == JobApplication.STATUS_SELECTED
-                and self.internships.find_by_job_application_id(other.id) is not None
+                application.status == JobApplication.STATUS_SELECTED
+                and self.internships.find_by_job_application_id(application.id) is not None
             ):
                 raise ConflictError(
                     "No se puede cambiar al candidato porque la práctica seleccionada ya inició"
                 )
 
-        job_application.select()
-        modified = [job_application]
-        rejected_ones = []
-        for other in others:
-            if other.id == job_application.id:
+    def _reject_other_candidates(self, selected_application, applications):
+        rejected = []
+        for application in applications:
+            if application.id == selected_application.id:
                 continue
-            if other.status == JobApplication.STATUS_PENDING:
-                other.reject()
-                modified.append(other)
-                rejected_ones.append(other)
-            elif other.status == JobApplication.STATUS_SELECTED:
-                other.reject_selected()
-                modified.append(other)
-                rejected_ones.append(other)
-        saved_items = self.job_application_repository.save_all(modified)
-        selected = saved_items[0]
-        if self.event_bus is not None:
-            self.event_bus.publish(
-                CandidateSelected(job_application_id=selected.id, intern_id=selected.intern_id)
+            if application.status == JobApplication.STATUS_PENDING:
+                application.reject()
+            elif application.status == JobApplication.STATUS_SELECTED:
+                application.reject_selected()
+            else:
+                continue
+            rejected.append(application)
+        return rejected
+
+    def _publish_selection_events(self, selected_application, rejected_applications):
+        if self.event_bus is None:
+            return
+        self.event_bus.publish(
+            CandidateSelected(
+                job_application_id=selected_application.id,
+                intern_id=selected_application.intern_id,
             )
-            for rejected in rejected_ones:
-                self.event_bus.publish(
-                    CandidateRejected(job_application_id=rejected.id, intern_id=rejected.intern_id)
+        )
+        for application in rejected_applications:
+            self.event_bus.publish(
+                CandidateRejected(
+                    job_application_id=application.id,
+                    intern_id=application.intern_id,
                 )
-        return selected
+            )
 
     def reject_candidate(self, user_id, job_application_id):
         self._require_repositories()

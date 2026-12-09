@@ -13,7 +13,7 @@ class SuggestionModel(TimestampMixin, db.Model):
     )
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    intern_id = db.Column("practicante_id", db.Integer, db.ForeignKey("practicantes.id"), nullable=False)
-    job_posting_id = db.Column("convocatoria_id", db.Integer, db.ForeignKey("convocatorias.id"), nullable=False)
+    intern_id = db.Column("practicante_id", db.Integer, nullable=False, index=True)
+    job_posting_id = db.Column("convocatoria_id", db.Integer, nullable=False, index=True)
     match_score = db.Column("puntaje_match", db.Float, nullable=False, default=0.0)
     matched_skills = db.Column("habilidades_coincidentes", JsonList(), nullable=True)

@@ -1,7 +1,6 @@
 from profiles.application.dtos import UpdateInternDTO, UNSET
-from identity.api import User
 from profiles.domain.intern import Intern
-from shared.errors import ForbiddenError, NotFoundError
+from shared.errors import ForbiddenError
 
 
 class InternApplicationService:
@@ -13,14 +12,14 @@ class InternApplicationService:
 
     def get_intern_profile(self, user_id):
         self._require_repositories()
-        self._require_intern_user(user_id)
+        self.identity.require_active_user(user_id, "practicante")
         return self.intern_repository.find_intern_by_user_id(user_id)
 
     get_profile = get_intern_profile
 
     def update_intern(self, user_id, data):
         self._require_repositories()
-        self._require_intern_user(user_id)
+        self.identity.require_active_user(user_id, "practicante")
         dto = UpdateInternDTO.from_dict(data)
 
         intern = self.intern_repository.find_intern_by_user_id(user_id)
@@ -92,23 +91,12 @@ class InternApplicationService:
         return intern.reputation_score
 
     def _get_or_create_intern(self, user_id):
-        self._require_intern_user(user_id)
+        self.identity.require_active_user(user_id, "practicante")
         intern = self.intern_repository.find_intern_by_user_id(user_id)
         if intern is None:
             intern = Intern(user_id=user_id)
 
         return intern
-
-    def _require_intern_user(self, user_id):
-        user = self.identity.find_user(user_id)
-        if user is None:
-            raise NotFoundError("Usuario no encontrado")
-        if user.role != User.ROLE_INTERN:
-            raise ForbiddenError("El usuario no es practicante")
-        if user.status != User.STATUS_ACTIVE:
-            raise ForbiddenError("La cuenta no está activa")
-
-        return user
 
     def _require_repositories(self):
         if self.intern_repository is None:
