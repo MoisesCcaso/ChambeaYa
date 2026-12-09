@@ -1,33 +1,87 @@
-import json
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import click
 from flask import current_app
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
-from werkzeug.security import generate_password_hash
 
-from shared.database import db
-from recruitment.infrastructure.models.job_posting_model import JobPostingModel
-from profiles.infrastructure.models.company_model import CompanyModel
-from internships.infrastructure.models.deliverable_model import DeliverableModel
-from internships.infrastructure.models.evaluation_model import EvaluationModel
-from notifications.infrastructure.models.notification_model import NotificationModel
-from recruitment.infrastructure.models.job_application_model import JobApplicationModel
-from profiles.infrastructure.models.intern_model import InternModel
-from internships.infrastructure.models.internship_model import InternshipModel
-from matching.infrastructure.models.suggestion_model import SuggestionModel
-from identity.infrastructure.models.user_model import UserModel
+from bootstrap.dependencies import container
+from identity.application.user_application_service import UserApplicationService
+from identity.domain.authentication_domain_service import AuthenticationDomainService
+from identity.domain.i_auth_email_sender import IAuthEmailSender
+from identity.infrastructure.werkzeug_password_hasher import WerkzeugPasswordHasher
+from profiles.application.dtos import UpdateCompanyDTO, UpdateInternDTO
+from recruitment.application.dtos import JobPostingCommand
 
 
 DEMO_PRACTITIONER_EMAIL = "practicante@demo.local"
 DEMO_COMPANY_EMAIL = "empresa@demo.local"
 DEMO_DELIVERABLE_NAME = "informe-avance-demo.pdf"
 
+DEMO_JOB_POSTINGS = (
+    (
+        "backend",
+        JobPostingCommand(
+            title="Practicante de desarrollo backend",
+            description=(
+                "Apoyo en el desarrollo de servicios web, pruebas y documentación "
+                "de una plataforma empresarial."
+            ),
+            required_skills=["Python", "Flask", "SQL"],
+            benefits=["Mentoría técnica", "Horario flexible", "Constancia"],
+        ),
+        True,
+    ),
+    (
+        "data",
+        JobPostingCommand(
+            title="Practicante de análisis de datos",
+            description=(
+                "Preparación de datos, consultas SQL y elaboración de reportes "
+                "para apoyar decisiones operativas."
+            ),
+            required_skills=["SQL", "Python", "Análisis de datos"],
+            benefits=["Capacitación", "Modalidad híbrida"],
+        ),
+        True,
+    ),
+    (
+        "qa",
+        JobPostingCommand(
+            title="Practicante de aseguramiento de calidad",
+            description=(
+                "Ejecución de pruebas funcionales y documentación de incidencias "
+                "en aplicaciones web."
+            ),
+            required_skills=["Git", "SQL"],
+            benefits=["Mentoría", "Horario flexible"],
+        ),
+        True,
+    ),
+    (
+        "draft",
+        JobPostingCommand(
+            title="Practicante de soporte de productos digitales",
+            description="Borrador preparado para demostrar la edición y publicación.",
+            required_skills=["Comunicación", "Git"],
+            benefits=["Capacitación"],
+        ),
+        False,
+    ),
+)
 
-def _as_list(values):
-    return list(values or [])
+
+class _SilentAuthEmailSender(IAuthEmailSender):
+    """Avoids sending real emails while registering demo accounts through UserApplicationService."""
+
+    def send_activation(self, recipient, token):
+        return None
+
+    def send_password_reset(self, recipient, token):
+        return None
+
+    def send_test(self, recipient):
+        return None
 
 
 def _create_demo_pdf():
@@ -54,180 +108,121 @@ def _create_demo_pdf():
     pdf.save()
 
 
+def _demo_accounts_exist():
+    user_repo = container.get_user_repository()
+    return (
+        user_repo.find_by_email(DEMO_PRACTITIONER_EMAIL) is not None
+        or user_repo.find_by_email(DEMO_COMPANY_EMAIL) is not None
+    )
+
+
+def _build_demo_user_service():
+    return UserApplicationService(
+        container.get_user_repository(),
+        AuthenticationDomainService(WerkzeugPasswordHasher()),
+        email_sender=_SilentAuthEmailSender(),
+    )
+
+
+def _seed_identity(password):
+    user_service = _build_demo_user_service()
+    practitioner_user = user_service.register_user(
+        DEMO_PRACTITIONER_EMAIL, password, password, "practicante"
+    )
+    user_service.activate_account(practitioner_user.activation_token)
+
+    company_user = user_service.register_user(
+        DEMO_COMPANY_EMAIL, password, password, "empresa"
+    )
+    user_service.activate_account(company_user.activation_token)
+    return practitioner_user, company_user
+
+
+def _seed_profiles(practitioner_user_id, company_user_id):
+    intern_service = container.get_intern_service()
+    intern_service.update_intern(
+        practitioner_user_id,
+        UpdateInternDTO(
+            first_names="Andrea",
+            last_names="Quispe",
+            dni="72483915",
+            university_id_card="202612345",
+            skills=["Python", "Flask", "SQL", "Git", "Análisis de datos"],
+            education=["Ingeniería de Sistemas · Universidad Nacional de San Agustín"],
+        ),
+    )
+    intern_service.verify_profile(practitioner_user_id)
+
+    company_service = container.get_company_service()
+    company_service.update_company(
+        company_user_id,
+        UpdateCompanyDTO(
+            legal_name="Innovación Andina S.A.C.",
+            ruc="20100070970",
+        ),
+    )
+
+
+def _seed_recruitment(company_user_id, practitioner_user_id):
+    posting_service = container.get_job_posting_service()
+    postings = {}
+    for key, command, should_publish in DEMO_JOB_POSTINGS:
+        posting = posting_service.create_job_posting(company_user_id, command)
+        if should_publish:
+            posting = posting_service.publish(company_user_id, posting.id)
+        postings[key] = posting
+
+    application_service = container.get_job_application_service()
+    selected_application = application_service.apply(
+        practitioner_user_id, postings["backend"].id
+    )
+    application_service.apply(practitioner_user_id, postings["qa"].id)
+    selected_application = application_service.select_candidate(
+        company_user_id, selected_application.id
+    )
+    return selected_application, postings["qa"]
+
+
+def _seed_internships(company_user_id, practitioner_user_id, selected_application_id):
+    internship_service = container.get_internship_service()
+    internship = internship_service.start_internship(
+        company_user_id, selected_application_id
+    )
+    internship_service.upload_deliverable(
+        practitioner_user_id, internship.id, DEMO_DELIVERABLE_NAME
+    )
+    internship_service.evaluate(company_user_id, internship.id, 85.0)
+    return internship
+
+
+def _seed_matching(practitioner_user_id):
+    matching_service = container.get_matching_service()
+    matching_service.calculate_for_intern(practitioner_user_id)
+
+
+def _seed_notifications(company_user_id, qa_opening_id):
+    notification_service = container.get_notification_service()
+    notification_service.create_notification(
+        recipient_user_id=company_user_id,
+        notification_type="NUEVA_POSTULACION",
+        message="Tienes una postulación pendiente por revisar",
+        metadata={"convocatoria_id": qa_opening_id},
+    )
+
+
 def seed_demo_data(password):
-    existing = UserModel.query.filter(
-        UserModel.email.in_(
-            [DEMO_PRACTITIONER_EMAIL, DEMO_COMPANY_EMAIL]
-        )
-    ).count()
-    if existing:
+    if _demo_accounts_exist():
         _create_demo_pdf()
         return False
 
-    now = datetime.now(timezone.utc)
-    password_hash = generate_password_hash(password)
-    practitioner_user = UserModel(
-        email=DEMO_PRACTITIONER_EMAIL,
-        password_hash=password_hash,
-        role="practicante",
-        status="activo",
+    practitioner_user, company_user = _seed_identity(password)
+    _seed_profiles(practitioner_user.id, company_user.id)
+    selected_application, qa_opening = _seed_recruitment(
+        company_user.id, practitioner_user.id
     )
-    company_user = UserModel(
-        email=DEMO_COMPANY_EMAIL,
-        password_hash=password_hash,
-        role="empresa",
-        status="activo",
-    )
-    db.session.add_all([practitioner_user, company_user])
-    db.session.flush()
-
-    practitioner = InternModel(
-        user_id=practitioner_user.id,
-        first_names="Andrea",
-        last_names="Quispe",
-        dni="72483915",
-        university_id_card="202612345",
-        skills=_as_list(["Python", "Flask", "SQL", "Git", "Análisis de datos"]),
-        education=_as_list(
-            ["Ingeniería de Sistemas · Universidad Nacional de San Agustín"]
-        ),
-        reputation_score=75.0,
-        identity_verified=True,
-    )
-    company = CompanyModel(
-        user_id=company_user.id,
-        legal_name="Innovación Andina S.A.C.",
-        ruc="20100070970",
-        verified=True,
-    )
-    db.session.add_all([practitioner, company])
-    db.session.flush()
-
-    backend_opening = JobPostingModel(
-        company_id=company.id,
-        title="Practicante de desarrollo backend",
-        description=(
-            "Apoyo en el desarrollo de servicios web, pruebas y documentación "
-            "de una plataforma empresarial."
-        ),
-        required_skills=_as_list(["Python", "Flask", "SQL"]),
-        benefits=_as_list(["Mentoría técnica", "Horario flexible", "Constancia"]),
-        status="publicada",
-        published_at=now - timedelta(days=12),
-    )
-    data_opening = JobPostingModel(
-        company_id=company.id,
-        title="Practicante de análisis de datos",
-        description=(
-            "Preparación de datos, consultas SQL y elaboración de reportes "
-            "para apoyar decisiones operativas."
-        ),
-        required_skills=_as_list(["SQL", "Python", "Análisis de datos"]),
-        benefits=_as_list(["Capacitación", "Modalidad híbrida"]),
-        status="publicada",
-        published_at=now - timedelta(days=5),
-    )
-    qa_opening = JobPostingModel(
-        company_id=company.id,
-        title="Practicante de aseguramiento de calidad",
-        description=(
-            "Ejecución de pruebas funcionales y documentación de incidencias "
-            "en aplicaciones web."
-        ),
-        required_skills=_as_list(["Git", "SQL"]),
-        benefits=_as_list(["Mentoría", "Horario flexible"]),
-        status="publicada",
-        published_at=now - timedelta(days=2),
-    )
-    draft_opening = JobPostingModel(
-        company_id=company.id,
-        title="Practicante de soporte de productos digitales",
-        description="Borrador preparado para demostrar la edición y publicación.",
-        required_skills=_as_list(["Comunicación", "Git"]),
-        benefits=_as_list(["Capacitación"]),
-        status="borrador",
-    )
-    db.session.add_all(
-        [backend_opening, data_opening, qa_opening, draft_opening]
-    )
-    db.session.flush()
-
-    selected_application = JobApplicationModel(
-        job_posting_id=backend_opening.id,
-        intern_id=practitioner.id,
-        status="seleccionada",
-    )
-    pending_application = JobApplicationModel(
-        job_posting_id=qa_opening.id,
-        intern_id=practitioner.id,
-        status="pendiente",
-    )
-    db.session.add_all([selected_application, pending_application])
-    db.session.flush()
-
-    practice = InternshipModel(
-        job_application_id=selected_application.id,
-        intern_id=practitioner.id,
-        status="EN_CURSO",
-    )
-    db.session.add(practice)
-    db.session.flush()
-    db.session.add_all(
-        [
-            DeliverableModel(
-                internship_id=practice.id,
-                file_name=DEMO_DELIVERABLE_NAME,
-                uploaded_at=now - timedelta(days=3),
-            ),
-            EvaluationModel(
-                internship_id=practice.id,
-                score=85.0,
-                evaluated_at=now - timedelta(days=1),
-            ),
-        ]
-    )
-
-    db.session.add_all(
-        [
-            SuggestionModel(
-                intern_id=practitioner.id,
-                job_posting_id=data_opening.id,
-                match_score=100.0,
-                matched_skills=_as_list(
-                    ["python", "sql", "análisis de datos"]
-                ),
-            ),
-            SuggestionModel(
-                intern_id=practitioner.id,
-                job_posting_id=qa_opening.id,
-                match_score=100.0,
-                matched_skills=_as_list(["git", "sql"]),
-            ),
-            NotificationModel(
-                recipient_user_id=practitioner_user.id,
-                notification_type="EVALUACION_DISPONIBLE",
-                message="Tu práctica tiene una evaluación aprobada de 85 puntos",
-                metadata_json=json.dumps({"practica_id": practice.id}),
-                is_read=False,
-            ),
-            NotificationModel(
-                recipient_user_id=practitioner_user.id,
-                notification_type="NUEVAS_SUGERENCIAS",
-                message="Encontramos nuevas oportunidades compatibles con tu perfil",
-                metadata_json=json.dumps({"cantidad": 2}),
-                is_read=False,
-            ),
-            NotificationModel(
-                recipient_user_id=company_user.id,
-                notification_type="NUEVA_POSTULACION",
-                message="Tienes una postulación pendiente por revisar",
-                metadata_json=json.dumps({"convocatoria_id": qa_opening.id}),
-                is_read=False,
-            ),
-        ]
-    )
-
-    db.session.commit()
+    _seed_internships(company_user.id, practitioner_user.id, selected_application.id)
+    _seed_matching(practitioner_user.id)
+    _seed_notifications(company_user.id, qa_opening.id)
     _create_demo_pdf()
     return True
 
