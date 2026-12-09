@@ -1,4 +1,4 @@
-import { app, C, state } from "../runtime.js";
+import { $, app, C, state } from "../runtime.js";
 
 const certificateActionsHTML = (...args) => app.certificateActionsHTML(...args);
 const confirmAction = (...args) => app.confirmAction(...args);

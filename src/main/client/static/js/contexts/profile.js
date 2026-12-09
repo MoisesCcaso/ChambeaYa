@@ -1,4 +1,4 @@
-import { app, C, state } from "../runtime.js";
+import { $, app, C, state } from "../runtime.js";
 
 const loadApplications = (...args) => app.loadApplications(...args);
 const loadMatches = (...args) => app.loadMatches(...args);

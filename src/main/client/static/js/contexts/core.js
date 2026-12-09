@@ -1,4 +1,4 @@
-import { app, C, pageMeta, state } from "../runtime.js";
+import { $, $$, app, C, pageMeta, state } from "../runtime.js";
 
 const bindFilters = (...args) => app.bindFilters(...args);
 const bindNotifications = (...args) => app.bindNotifications(...args);

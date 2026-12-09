@@ -1,4 +1,4 @@
-import { app, C, state } from "../runtime.js";
+import { $, app, C, state } from "../runtime.js";
 
 const openPracticeDetail = (...args) => app.openPracticeDetail(...args);
 const role = (...args) => app.role(...args);

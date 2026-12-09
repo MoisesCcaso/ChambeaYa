@@ -1,4 +1,4 @@
-import { app, C, state } from "../runtime.js";
+import { $, $$, app, C, state } from "../runtime.js";
 
 const notificationCategory = (...args) => app.notificationCategory(...args);
 const notificationSymbol = (...args) => app.notificationSymbol(...args);
