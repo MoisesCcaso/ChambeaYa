@@ -7,10 +7,11 @@ class CertificateModel(TimestampMixin, db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     internship_id = db.Column(
-        "practica_id", db.Integer,
-        db.ForeignKey("practicas.id"),
+        "practica_id",
+        db.Integer,
         unique=True,
         nullable=False,
+        index=True,
     )
     qr_code_value = db.Column("codigo_qr_valor", db.String(80), unique=True, nullable=True)
     qr_code_verification_url = db.Column("codigo_qr_url_verificacion", db.String(255), nullable=True)

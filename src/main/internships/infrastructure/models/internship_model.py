@@ -6,12 +6,13 @@ class InternshipModel(db.Model):
 
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
     job_application_id = db.Column(
-        "postulacion_id", db.Integer,
-        db.ForeignKey("postulaciones.id"),
+        "postulacion_id",
+        db.Integer,
         unique=True,
         nullable=False,
+        index=True,
     )
-    intern_id = db.Column("practicante_id", db.Integer, db.ForeignKey("practicantes.id"), nullable=False)
+    intern_id = db.Column("practicante_id", db.Integer, nullable=False, index=True)
     status = db.Column("estado", db.String(20), nullable=False, default="EN_CURSO")
 
     deliverables = db.relationship(
