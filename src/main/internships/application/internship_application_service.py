@@ -9,14 +9,13 @@ INTERNSHIP_NOT_FOUND: Final = "Práctica no encontrada"
 
 
 class InternshipApplicationService:
-    def __init__(self, internship_repository=None, profiles=None, recruitment=None, event_bus=None):
+    def __init__(self, internship_repository, profiles, recruitment, event_bus=None):
         self.internship_repository = internship_repository
         self.profiles = profiles
         self.recruitment = recruitment
         self.event_bus = event_bus
 
     def start_internship(self, user_id, job_application_id):
-        self._require_repositories()
         company = self._require_company(user_id)
         job_application = self.recruitment.find_job_application(job_application_id)
         if job_application is None:
@@ -42,25 +41,21 @@ class InternshipApplicationService:
         return saved
 
     def upload_deliverable(self, user_id, internship_id, file_name):
-        self._require_repositories()
         internship = self._get_authorized_internship(user_id, internship_id)
         internship.upload_deliverable(file_name)
         return self.internship_repository.save(internship)
 
     def get_deliverables_history(self, user_id, internship_id):
-        self._require_repositories()
         internship = self._get_visible_internship(user_id, internship_id)
         return internship.get_deliverables_history()
 
     def delete_deliverable(self, user_id, internship_id, deliverable_id):
-        self._require_repositories()
         internship = self._get_authorized_internship(user_id, internship_id)
         removed = internship.remove_deliverable(deliverable_id)
         self.internship_repository.save(internship)
         return removed
 
     def evaluate(self, user_id, internship_id, score):
-        self._require_repositories()
         company = self._require_company(user_id)
         internship = self.internship_repository.find_by_id(internship_id)
         if internship is None:
@@ -77,12 +72,10 @@ class InternshipApplicationService:
         return saved
 
     def get_evaluations_history(self, user_id, internship_id):
-        self._require_repositories()
         internship = self._get_visible_internship(user_id, internship_id)
         return internship.get_evaluations_history()
 
     def delete_evaluation(self, user_id, internship_id, evaluation_id):
-        self._require_repositories()
         company = self._require_company(user_id)
         internship = self.internship_repository.find_by_id(internship_id)
         if internship is None:
@@ -93,7 +86,6 @@ class InternshipApplicationService:
         return deleted
 
     def finish(self, user_id, internship_id):
-        self._require_repositories()
         company = self._require_company(user_id)
         internship = self.internship_repository.find_by_id(internship_id)
         if internship is None:
@@ -104,7 +96,6 @@ class InternshipApplicationService:
         return self.internship_repository.save(internship)
 
     def list_for_user(self, user_id):
-        self._require_repositories()
         intern = self.profiles.find_intern_by_user_id(user_id)
         if intern is not None:
             return self.internship_repository.find_by_intern_id(intern.id)
@@ -116,7 +107,6 @@ class InternshipApplicationService:
         return self.internship_repository.find_by_company_id(company.id)
 
     def get_for_user(self, user_id, internship_id):
-        self._require_repositories()
         return self._get_visible_internship(user_id, internship_id)
 
     def _get_authorized_internship(self, user_id, internship_id):
@@ -158,14 +148,3 @@ class InternshipApplicationService:
         if company is None:
             raise ForbiddenError(COMPANY_NOT_FOUND)
         return company
-
-    def _require_repositories(self):
-        if any(
-            repository is None
-            for repository in (
-                self.internship_repository,
-                self.profiles,
-                self.recruitment,
-            )
-        ):
-            raise RuntimeError("InternshipApplicationService requires all of its repositories")

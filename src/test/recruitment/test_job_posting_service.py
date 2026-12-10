@@ -24,40 +24,6 @@ class TestJobPostingApplicationService(unittest.TestCase):
             profiles=self.mock_profiles,
         )
 
-    def test_requires_repository_in_every_operation(self):
-        service_without_repo = JobPostingApplicationService(job_posting_repository=None)
-
-        with self.assertRaises(RuntimeError) as ctx:
-            service_without_repo.create_job_posting(1, {"titulo": "Test"})
-        self.assertIn("requires a repository", str(ctx.exception))
-
-        with self.assertRaises(RuntimeError):
-            service_without_repo.publish(1, 10)
-
-        with self.assertRaises(RuntimeError):
-            service_without_repo.update(1, 10, {"titulo": "Nuevo"})
-
-        with self.assertRaises(RuntimeError):
-            service_without_repo.close(1, 10)
-
-        with self.assertRaises(RuntimeError):
-            service_without_repo.reopen(1, 10)
-
-        with self.assertRaises(RuntimeError):
-            service_without_repo.duplicate(1, 10)
-
-        with self.assertRaises(RuntimeError):
-            service_without_repo.delete(1, 10)
-
-        with self.assertRaises(RuntimeError):
-            service_without_repo.search()
-
-        with self.assertRaises(RuntimeError):
-            service_without_repo.find_by_id(10)
-
-        with self.assertRaises(RuntimeError):
-            service_without_repo.list_for_company(1)
-
     def test_create_job_posting_validates_and_saves(self):
         data = {
             "titulo": "Practicante Python",

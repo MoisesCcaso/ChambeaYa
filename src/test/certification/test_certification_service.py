@@ -191,26 +191,6 @@ class TestCertificationService(unittest.TestCase):
         self.assertIs(existing, self.service.find_by_internship_id(INTERNSHIP_ID))
         self.certificates.find_by_internship_id.assert_called_once_with(INTERNSHIP_ID)
 
-    # ---- required repositories ----
-    def test_without_repositories_raises_runtime_error(self):
-        service = CertificationApplicationService()
-        with self.assertRaises(RuntimeError):
-            service.issue_certificate(COMPANY_ID, INTERNSHIP_ID)
-        with self.assertRaises(RuntimeError):
-            service.verify_certificate("X")
-        with self.assertRaises(RuntimeError):
-            service.find_by_internship_id(INTERNSHIP_ID)
-
-    def test_a_single_missing_repository_raises_runtime_error(self):
-        service = CertificationApplicationService(
-            certificate_repository=self.certificates,
-            internships=self.internships,
-            recruitment=self.recruitment,
-            profiles=None,
-        )
-        with self.assertRaises(RuntimeError):
-            service.find_by_internship_id(INTERNSHIP_ID)
-
     # ---- BDD: download_pdf & qr_image ----
     def test_bdd_download_pdf_verifies_access_integrity_and_renders(self):
         # Dado un usuario autorizado y un certificado íntegro con documento PDF

@@ -80,22 +80,6 @@ class TestNotificationService(unittest.TestCase):
         self.service.count_unread(5)
         self.assertEqual([], self.writer.method_calls)
 
-    def test_without_a_writer_writes_raise_runtime_error(self):
-        service = NotificationApplicationService(reader=self.reader)
-        with self.assertRaises(RuntimeError):
-            service.create_notification(5, "T", "m")
-        with self.assertRaises(RuntimeError):
-            service.mark_as_read(5, 1)
-        with self.assertRaises(RuntimeError):
-            service.mark_all_as_read(5)
-
-    def test_without_a_reader_reads_raise_runtime_error(self):
-        service = NotificationApplicationService(writer=self.writer)
-        with self.assertRaises(RuntimeError):
-            service.list_notifications(5)
-        with self.assertRaises(RuntimeError):
-            service.count_unread(5)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -370,17 +370,5 @@ class TestInternshipApplicationService(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "No autorizado"):
             self.service.get_for_user(INTERN_USER_ID, INTERNSHIP_ID)
 
-    # Configuration
-    def test_requires_every_repository_before_operating(self):
-        incomplete_services = (
-            InternshipApplicationService(),
-            InternshipApplicationService(self.internship_list, self.profiles, None),
-        )
-        for service in incomplete_services:
-            with self.subTest(service=service):
-                with self.assertRaisesRegex(RuntimeError, "requires all of its repositories"):
-                    service.get_for_user(INTERN_USER_ID, INTERNSHIP_ID)
-
-
 if __name__ == "__main__":
     unittest.main()
