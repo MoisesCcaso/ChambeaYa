@@ -95,3 +95,28 @@ def test_dado_el_mapa_flask_cuando_se_filtran_blueprints_entonces_solo_se_incluy
     }
 
     assert documented_operation_ids == expected_operation_ids
+
+
+def test_dado_el_contrato_cuando_se_revisan_errores_y_validaciones_entonces_coinciden_con_la_api(app):
+    document = build_openapi_document(app, "http://localhost")
+    paths = document["paths"]
+    schemas = document["components"]["schemas"]
+
+    assert "403" in paths["/auth/login"]["post"]["responses"]
+    assert "404" not in paths["/auth/activate"]["post"]["responses"]
+    assert "404" not in paths["/auth/reset-password"]["post"]["responses"]
+    assert "403" in paths["/perfil/me"]["get"]["responses"]
+    assert "403" in paths["/perfil/me"]["put"]["responses"]
+    assert "404" not in paths["/perfil/me/reputacion"]["get"]["responses"]
+    assert "403" in paths["/postulaciones/me"]["get"]["responses"]
+    assert "403" in paths["/matching/sugerencias"]["get"]["responses"]
+    assert "404" not in paths["/matching/sugerencias"]["get"]["responses"]
+    assert "404" in paths["/practicas"]["get"]["responses"]
+
+    assert schemas["RegisterRequest"]["properties"]["password"]["maxLength"] == 128
+    assert schemas["ResetPasswordRequest"]["properties"]["new_password"]["maxLength"] == 128
+    assert schemas["IdentityRequest"]["properties"]["carnet_universitario"]["minLength"] == 4
+    assert schemas["InternProfileInput"]["properties"]["dni"]["pattern"] == "^[0-9]{8}$"
+    assert schemas["JobPosting"]["properties"]["descripcion"]["nullable"] is True
+    assert schemas["JobPostingInput"]["required"] == ["titulo"]
+
