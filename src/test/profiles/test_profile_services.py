@@ -129,13 +129,6 @@ class TestProfileService(unittest.TestCase):
         self.profile_repository.save_intern.assert_not_called()
 
     def test_update_intern_rejects_inactive_user_before_saving(self):
-        inactive_user = User(
-            id=10,
-            email="pendiente@test.local",
-            password_hash="hash",
-            role=User.ROLE_INTERN,
-            status=User.STATUS_PENDING,
-        )
         self.identity.require_active_user.side_effect = ForbiddenError("La cuenta no está activa")
 
         with self.assertRaisesRegex(ValueError, "La cuenta no está activa"):
@@ -146,7 +139,6 @@ class TestProfileService(unittest.TestCase):
         self.profile_repository.save_intern.assert_not_called()
 
     def test_update_intern_rejects_company_user_before_saving(self):
-        company_user = self._active_company_user(user_id=20)
         self.identity.require_active_user.side_effect = ForbiddenError("El usuario no es practicante")
 
         with self.assertRaisesRegex(ValueError, "El usuario no es practicante"):
