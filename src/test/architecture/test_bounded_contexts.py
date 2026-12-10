@@ -58,7 +58,56 @@ def test_domain_layer_is_independent_of_outer_layers_and_frameworks(context):
                 parts[0] == context and len(parts) > 1 and parts[1] in ("application", "infrastructure", "controllers")
             ):
                 violations.append(f"{rel(path)} -> {module}")
-    assert violations == [], "the domain must not depend on outer layers:\n" + "\n".join(violations)
+            if parts[0] in CONTEXTS and parts[0] != context:  # A2: not even another context's api
+                violations.append(f"{rel(path)} -> {module}")
+    assert violations == [], "the domain must not depend on outer layers or other contexts:\n" + "\n".join(violations)
+
+
+def table_owners():
+    """Owner context of every table, deduced from the package of its ORM model (README §5.4)."""
+    import bootstrap.models  # noqa: F401  (registers every model in the metadata)
+    from shared.database import db
+
+    return {
+        mapper.local_table.name: mapper.class_.__module__.split(".")[0]
+        for mapper in db.Model.registry.mappers
+    }
+
+
+def test_every_table_belongs_to_exactly_one_context():
+    from shared.database import db
+
+    owners = table_owners()
+    assert set(owners.values()) <= set(CONTEXTS), owners
+    assert set(owners) == set(db.metadata.tables), "every table needs an ORM model inside a context"
+
+
+def test_foreign_keys_never_cross_a_context_boundary():
+    """A5: other contexts are referenced by plain ID; only FKs inside one context remain."""
+    from shared.database import db
+
+    owners = table_owners()
+    violations = [
+        f"{table.name}.{fk.parent.name} -> {fk.column.table.name} ({owners[table.name]} -> {owners[fk.column.table.name]})"
+        for table in db.metadata.tables.values()
+        for fk in table.foreign_keys
+        if owners[table.name] != owners[fk.column.table.name]
+    ]
+    assert violations == [], "foreign keys across contexts:\n" + "\n".join(violations)
+
+
+def test_orm_relationships_never_cross_a_context_boundary():
+    """A6: a context never navigates (or cascades into) another context's models."""
+    import bootstrap.models  # noqa: F401
+    from shared.database import db
+
+    violations = [
+        f"{mapper.class_.__name__}.{relation.key} -> {relation.mapper.class_.__name__}"
+        for mapper in db.Model.registry.mappers
+        for relation in mapper.relationships
+        if mapper.class_.__module__.split(".")[0] != relation.mapper.class_.__module__.split(".")[0]
+    ]
+    assert violations == [], "relationship() across contexts:\n" + "\n".join(violations)
 
 
 def test_shared_kernel_does_not_depend_on_contexts_or_bootstrap():

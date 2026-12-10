@@ -642,13 +642,16 @@ Todos los contextos comparten una sola base de datos y una sola cadena de migrac
 
 1. un contexto importa otro contexto sin pasar por su `api.py`;
 2. un contexto importa `bootstrap` (ni siquiera sus controladores: usan `shared.web.container` y `shared.auth`);
-3. una capa `domain` depende de `application`, `infrastructure`, `controllers` o de un framework;
+3. una capa `domain` depende de `application`, `infrastructure`, `controllers`, de un framework o de **otro contexto** (ni siquiera de su `api.py`: cada dominio usa su propio modelo, como `CertifiableInternship`);
 4. `shared` depende de un contexto o de `bootstrap`;
 5. a un contexto le falta alguna de sus 4 capas, reaparece `presentation/` (ahora `controllers/`) o los paquetes por capa técnica (`application/`, `domain/`, `infrastructure/`, `frameworks/`);
 6. un controlador usa un getter del contenedor de otro contexto en vez de su fachada `get_*_api()`. El dueño de cada getter se deduce de las clases que construye en `dependencies.py`;
 7. un servicio armado por el contenedor recibe un repositorio o servicio de otro contexto en vez de una fachada `*Api`;
 8. `client` importa el backend o el backend importa `client`;
 9. `bootstrap/` vuelve a tener `templates/` o `static/`.
+10. un controlador llama a `get_profiles_api()`/`get_notifications_api()` (orquestación fuera del caso de uso), a un `get_*_repository()` o hay un `except Exception: pass`;
+11. los contextos forman un **ciclo** de dependencias (se arma el grafo con los imports y con las fachadas que el contenedor inyecta a cada servicio);
+12. una tabla no tiene un único contexto dueño, una **FK** apunta a una tabla de otro contexto o un **`relationship()`** navega hacia un modelo de otro contexto. El dueño se deduce del paquete del modelo (ver *Propiedad de los datos* en §5.4), así que la regla también cubre tablas nuevas.
 
 ---
 
