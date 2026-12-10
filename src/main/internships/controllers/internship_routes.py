@@ -11,8 +11,8 @@ from flask import (
 )
 from werkzeug.utils import secure_filename
 
-from bootstrap.auth import auth_required
-from bootstrap.dependencies import container
+from shared.auth import auth_required
+from shared.web import container
 from internships.messages import NOT_AUTHENTICATED
 
 
