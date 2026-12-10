@@ -26,6 +26,7 @@ def test_given_internship_when_requested_through_api_then_only_immutable_referen
         id=11,
         job_application_id=7,
         intern_id=3,
+        company_id=5,
         status=Internship.STATUS_IN_PROGRESS,
         has_approved_evaluation=True,
     )

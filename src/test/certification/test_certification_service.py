@@ -39,12 +39,12 @@ class TestCertificationService(unittest.TestCase):
         )
 
         self.internship = InternshipRef(
-            id=INTERNSHIP_ID, job_application_id=20, intern_id=30,
+            id=INTERNSHIP_ID, job_application_id=20, intern_id=30, company_id=COMPANY_ID,
             status=InternshipRef.STATUS_FINISHED, has_approved_evaluation=True,
         )
         self.job_application = SimpleNamespace(id=20, job_posting_id=40)
         self.job_posting = SimpleNamespace(id=40, company_id=COMPANY_ID, title="Practicas QA")
-        self.intern = SimpleNamespace(id=30, first_names="Ana", last_names="Quispe")
+        self.intern = SimpleNamespace(id=30, full_name="Ana Quispe")
 
         self.company = SimpleNamespace(id=COMPANY_ID, user_id=COMPANY_USER_ID)
         self.internships.find_internship.return_value = self.internship
@@ -121,10 +121,16 @@ class TestCertificationService(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Convocatoria no encontrada"):
             self.service.issue_certificate(COMPANY_ID, INTERNSHIP_ID)
 
-    def test_foreign_company_cannot_issue(self):
+    def test_bdd_foreign_company_cannot_issue(self):
+        # Dado una empresa que no es dueña de la práctica
         self.profiles.find_company_by_user_id.return_value = SimpleNamespace(id=999)
+
+        # Cuando intenta emitir el certificado
         with self.assertRaisesRegex(ValueError, "no pertenece"):
             self.service.issue_certificate(999, INTERNSHIP_ID)
+
+        # Entonces se rechaza con el company_id de la práctica, sin recorrer recruitment
+        self.recruitment.find_job_application.assert_not_called()
         self.certificates.save.assert_not_called()
 
     def test_bdd_issue_certificate_rejects_user_without_company(self):
@@ -146,7 +152,7 @@ class TestCertificationService(unittest.TestCase):
 
     def test_unfinished_internship_is_neither_certified_nor_saved(self):
         self.internship = InternshipRef(
-            id=INTERNSHIP_ID, job_application_id=20, intern_id=30,
+            id=INTERNSHIP_ID, job_application_id=20, intern_id=30, company_id=COMPANY_ID,
             status="EN_CURSO", has_approved_evaluation=True,
         )
         self.internships.find_internship.return_value = self.internship

@@ -14,6 +14,7 @@ class InternshipRef:
     id: int
     job_application_id: int
     intern_id: int
+    company_id: int
     status: str
     has_approved_evaluation: bool
 
@@ -38,6 +39,7 @@ class InternshipsApi:
             id=internship.id,
             job_application_id=internship.job_application_id,
             intern_id=internship.intern_id,
+            company_id=internship.company_id,
             status=internship.status,
             has_approved_evaluation=any(
                 evaluation.is_approved() for evaluation in internship.evaluations
