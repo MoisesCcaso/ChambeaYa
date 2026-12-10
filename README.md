@@ -613,7 +613,28 @@ flowchart LR
 | * → notifications | Subdominio genérico (Open Host Service) | Los contextos llaman a `NotificationsApi.notify(...)` |
 | todos → shared | Shared Kernel | `db`, `TimestampMixin`, `DomainError`/`NotFoundError`/…, mensajes compartidos |
 
-Todos los contextos comparten una sola base de datos (monolito modular). Las claves foráneas entre tablas de distintos contextos se mantienen, pero ningún contexto importa los modelos ORM de otro ni consulta sus tablas: los datos de otro contexto se piden siempre por su fachada.
+### Propiedad de los datos
+
+Todos los contextos comparten una sola base de datos y una sola cadena de migraciones (`bootstrap/migrations/`), pero **cada tabla tiene un único contexto dueño**: el paquete donde vive su modelo ORM (`<contexto>/infrastructure/models/`). Solo el dueño lee y escribe su tabla. Los demás contextos piden esos datos a su fachada `api.py`, nunca con un JOIN ni importando el modelo.
+
+| Contexto dueño | Tabla | Referencias a otros contextos (solo ID, sin FK) | FK internas |
+|----------------|-------|-------------------------------------------------|-------------|
+| identity | `usuarios` | — | — |
+| profiles | `practicantes` | `usuario_id` → identity | — |
+| profiles | `empresas` | `usuario_id` → identity | — |
+| recruitment | `convocatorias` | `empresa_id` → profiles | — |
+| recruitment | `postulaciones` | `practicante_id` → profiles | `convocatoria_id` → `convocatorias` |
+| matching | `sugerencias` | `practicante_id` → profiles, `convocatoria_id` → recruitment | — |
+| internships | `practicas` | `postulacion_id` → recruitment, `practicante_id` → profiles, `empresa_id` → profiles (copia del dueño de la convocatoria) | — |
+| internships | `entregables` | — | `practica_id` → `practicas` |
+| internships | `evaluaciones` | — | `practica_id` → `practicas` |
+| certification | `certificados` | `practica_id` → internships | — |
+| notifications | `notificaciones` | `usuario_destino_id` → identity | — |
+
+- **Entre contextos** solo se guarda el ID, sin restricción de clave foránea ni `relationship()` del ORM. La integridad la valida la capa de aplicación por medio de la fachada del otro contexto (por ejemplo, `internships` pregunta a `RecruitmentApi` por la postulación antes de iniciar una práctica).
+- **Dentro de un contexto** las FK se mantienen, porque protegen su propio agregado (`postulaciones → convocatorias`, `entregables`/`evaluaciones → practicas`).
+- **Datos copiados a propósito**: `practicas.empresa_id` repite el dueño de la convocatoria para validar permisos sin recorrer otro contexto.
+- **Separación física**: como ninguna tabla depende de otra fuera de su contexto, cada contexto puede pasar a su propia base de datos (o microservicio) moviendo sus tablas y su parte de las migraciones, sin tocar a los demás. SQLite no tiene esquemas, así que hoy la separación es lógica.
 
 ## 5.5 Reglas de dependencia verificadas
 
