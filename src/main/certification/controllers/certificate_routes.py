@@ -2,8 +2,8 @@ from urllib.parse import quote
 
 from flask import Blueprint, current_app, jsonify, send_file, g
 
-from bootstrap.auth import auth_required
-from bootstrap.dependencies import container
+from shared.auth import auth_required
+from shared.web import container
 from certification.messages import CERTIFICATE_NOT_FOUND, NOT_AUTHENTICATED
 
 

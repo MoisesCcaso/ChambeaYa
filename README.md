@@ -558,11 +558,13 @@ ChambeaYa/
 | **`<contexto>/infrastructure`** | Repositorios SQLAlchemy, modelos ORM, envío de correo | Su `domain` (implementa sus interfaces) y `shared` |
 | **`<contexto>/controllers`** | Blueprints Flask: HTTP, serialización JSON | Su `application`, `shared` y el contenedor de `bootstrap` (sus propios getters o las fachadas `get_*_api()` de otros contextos) |
 | **`<contexto>/api.py`** | API pública interna: fachada sobre sus repositorios y servicios, y entidades publicadas | Su `domain` y su `application` |
-| **`shared`** | Shared kernel: `db`, mixins, errores de negocio con su código HTTP, mensajes | Ningún contexto |
+| **`shared`** | Shared kernel técnico: `db`, mixins, errores de negocio con su código HTTP, eventos de dominio, autenticación JWT (`auth.py`) y acceso al contenedor (`web.py`) | Ningún contexto |
 | **`bootstrap`** | Composition root de la API: crea la app, conecta repositorios, servicios y fachadas, registra blueprints, CORS y errores | Todos los contextos |
 | **`client`** | Cliente (vistas): renderiza HTML y sirve CSS/JS que consumen la API REST | Solo Flask; nada del backend |
 
 La inyección de dependencias ocurre en **`bootstrap/dependencies.py`**. Ahí se crean los objetos concretos. Cada servicio recibe sus propios repositorios y, para hablar con otro contexto, la **fachada** de ese contexto (`get_profiles_api()`, `get_recruitment_api()`, …). Así un servicio de `recruitment` busca practicantes con `profiles.find_intern_by_user_id(...)` sin conocer el repositorio ni el código de `profiles`.
+
+`create_app` registra el contenedor en `app.extensions["container"]` y los controladores lo usan mediante `shared.web.container`. Así ningún contexto importa `bootstrap`: la dependencia va solo de `bootstrap` hacia los contextos, nunca al revés.
 
 | Fachada (`<contexto>/api.py`) | Métodos que usan los demás contextos |
 |-------------------------------|--------------------------------------|
@@ -618,7 +620,7 @@ Todos los contextos comparten una sola base de datos (monolito modular). Las cla
 `src/test/architecture/test_bounded_contexts.py` analiza cada módulo con `ast` y hace fallar la suite si:
 
 1. un contexto importa otro contexto sin pasar por su `api.py`;
-2. un contexto importa `bootstrap` (salvo `controllers` → `bootstrap.dependencies`);
+2. un contexto importa `bootstrap` (ni siquiera sus controladores: usan `shared.web.container` y `shared.auth`);
 3. una capa `domain` depende de `application`, `infrastructure`, `controllers` o de un framework;
 4. `shared` depende de un contexto o de `bootstrap`;
 5. a un contexto le falta alguna de sus 4 capas, reaparece `presentation/` (ahora `controllers/`) o los paquetes por capa técnica (`application/`, `domain/`, `infrastructure/`, `frameworks/`);
@@ -917,7 +919,7 @@ from io import BytesIO                                    # stdlib
 import qrcode                                             # terceros
 from flask import Blueprint, jsonify, send_file, session, url_for
 
-from bootstrap.dependencies import container              # composition root
+from shared.web import container                          # contenedor registrado por el composition root
 from shared.http_messages import NOT_AUTHENTICATED, COMPANY_NOT_FOUND  # shared kernel
 ```
 
@@ -1015,7 +1017,7 @@ Los imports se organizan según la dependencia entre capas: framework → domain
 # src/main/recruitment/controllers/job_application_routes.py
 from flask import Blueprint, current_app, jsonify, session   # framework
 
-from bootstrap.dependencies import container                 # composition root (inyecta los servicios)
+from shared.web import container                             # contenedor registrado por el composition root
 from shared.http_messages import NOT_AUTHENTICATED, COMPANY_NOT_FOUND  # shared kernel
 ```
 

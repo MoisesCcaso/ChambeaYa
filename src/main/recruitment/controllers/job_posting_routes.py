@@ -1,7 +1,7 @@
 from flask import Blueprint, jsonify, request, g
 
-from bootstrap.auth import auth_required
-from bootstrap.dependencies import container
+from shared.auth import auth_required
+from shared.web import container
 from recruitment.messages import NOT_AUTHENTICATED
 
 

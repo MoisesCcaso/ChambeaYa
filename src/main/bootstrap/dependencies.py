@@ -69,12 +69,8 @@ class DependencyContainer:
     def get_user_service(self):
         if "user_service" in self._services:
             return self._services["user_service"]
-        email_sender = None
-        try:
-            if current_app:
-                email_sender = SmtpAuthEmailSender.from_config(current_app.config)
-        except Exception:
-            email_sender = SmtpAuthEmailSender()
+        # Outside an app context (bare container in tests) bool(current_app) is False.
+        email_sender = SmtpAuthEmailSender.from_config(current_app.config) if current_app else None
         return UserApplicationService(
             self.get_user_repository(),
             AuthenticationDomainService(WerkzeugPasswordHasher()),
