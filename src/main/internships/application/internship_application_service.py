@@ -1,6 +1,5 @@
 from typing import Final
 
-from recruitment.api import JobApplicationRef
 from internships.domain.internship import Internship
 from internships.messages import COMPANY_NOT_FOUND, JOB_APPLICATION_NOT_FOUND, JOB_POSTING_NOT_FOUND
 from shared.domain_events import InternshipEvaluated
@@ -22,7 +21,7 @@ class InternshipApplicationService:
         job_application = self.recruitment.find_job_application(job_application_id)
         if job_application is None:
             raise NotFoundError(JOB_APPLICATION_NOT_FOUND)
-        if job_application.status != JobApplicationRef.STATUS_SELECTED:
+        if not job_application.is_selected:
             raise ConflictError("La postulación debe estar seleccionada para iniciar la práctica")
 
         job_posting = self.recruitment.find_job_posting(job_application.job_posting_id)
@@ -35,8 +34,12 @@ class InternshipApplicationService:
         if existing is not None:
             raise ConflictError("La práctica ya fue iniciada")
 
-        internship = Internship.start(job_application_id, job_application.intern_id)
-        return self.internship_repository.save(internship)
+        internship = Internship.start(
+            job_application_id, job_application.intern_id, job_posting.company_id
+        )
+        saved = self.internship_repository.save(internship)
+        self.recruitment.mark_internship_started(job_application_id)
+        return saved
 
     def upload_deliverable(self, user_id, internship_id, file_name):
         self._require_repositories()
@@ -62,14 +65,7 @@ class InternshipApplicationService:
         internship = self.internship_repository.find_by_id(internship_id)
         if internship is None:
             raise NotFoundError(INTERNSHIP_NOT_FOUND)
-        job_application = self.recruitment.find_job_application(internship.job_application_id)
-        if job_application is None:
-            raise NotFoundError(JOB_APPLICATION_NOT_FOUND)
-
-        job_posting = self.recruitment.find_job_posting(job_application.job_posting_id)
-        if job_posting is None:
-            raise NotFoundError(JOB_POSTING_NOT_FOUND)
-        if job_posting.company_id != company.id:
+        if not internship.belongs_to_company(company.id):
             raise ForbiddenError("La práctica no pertenece a una convocatoria de esta empresa")
 
         internship.register_evaluation(score)
@@ -117,9 +113,7 @@ class InternshipApplicationService:
         if company is None:
             raise NotFoundError("Perfil no encontrado")
 
-        return self.internship_repository.find_by_job_application_ids(
-            self.recruitment.job_application_ids_for_company(company.id)
-        )
+        return self.internship_repository.find_by_company_id(company.id)
 
     def get_for_user(self, user_id, internship_id):
         self._require_repositories()
@@ -156,15 +150,8 @@ class InternshipApplicationService:
         raise ForbiddenError("No autorizado para acceder a esta práctica")
 
     def _require_company_owner(self, company_id, internship):
-        job_application = self.recruitment.find_job_application(internship.job_application_id)
-        if job_application is None:
-            raise NotFoundError(JOB_APPLICATION_NOT_FOUND)
-        job_posting = self.recruitment.find_job_posting(job_application.job_posting_id)
-        if job_posting is None:
-            raise NotFoundError(JOB_POSTING_NOT_FOUND)
-        if job_posting.company_id != company_id:
+        if not internship.belongs_to_company(company_id):
             raise ForbiddenError("La práctica no pertenece a esta empresa")
-        return job_posting
 
     def _require_company(self, user_id):
         company = self.profiles.find_company_by_user_id(user_id)

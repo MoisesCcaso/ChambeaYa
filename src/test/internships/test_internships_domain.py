@@ -10,18 +10,24 @@ from internships.domain.internship import Internship
 
 class TestInternshipStart(unittest.TestCase):
     def test_starts_internship_in_progress_and_empty(self):
-        internship = Internship.start(11, 22)
+        internship = Internship.start(11, 22, 33)
         self.assertEqual(internship.job_application_id, 11)
         self.assertEqual(internship.intern_id, 22)
+        self.assertEqual(internship.company_id, 33)
+        self.assertTrue(internship.belongs_to_company(33))
+        self.assertFalse(internship.belongs_to_company(34))
         self.assertEqual(internship.status, Internship.STATUS_IN_PROGRESS)
         self.assertEqual(internship.deliverables, [])
         self.assertEqual(internship.evaluations, [])
 
     def test_rejects_missing_required_data(self):
-        for job_application_id, intern_id in ((None, 22), (11, None), (None, None)):
-            with self.subTest(job_application_id=job_application_id, intern_id=intern_id):
-                with self.assertRaisesRegex(ValueError, "postulación y practicante"):
-                    Internship.start(job_application_id, intern_id)
+        missing = ((None, 22, 33), (11, None, 33), (11, 22, None), (None, None, None))
+        for job_application_id, intern_id, company_id in missing:
+            with self.subTest(
+                job_application_id=job_application_id, intern_id=intern_id, company_id=company_id
+            ):
+                with self.assertRaisesRegex(ValueError, "postulación, practicante y empresa"):
+                    Internship.start(job_application_id, intern_id, company_id)
 
 
 class TestDeliverable(unittest.TestCase):

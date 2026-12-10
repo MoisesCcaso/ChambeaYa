@@ -19,7 +19,7 @@ class MatchingApplicationService:
         if intern is None:
             raise ForbiddenError("Practicante no encontrado")
 
-        job_postings = self.recruitment.list_job_postings()
+        job_postings = self.recruitment.list_published_job_postings()
         return self.matching_domain_service.filter_job_postings(intern, job_postings, threshold)
 
     def calculate_for_intern(self, user_id):
@@ -32,7 +32,7 @@ class MatchingApplicationService:
         existing = self.suggestion_repository.find_by_intern_id(intern.id) or []
         existing_job_posting_ids = {s.job_posting_id for s in existing}
 
-        job_postings = self.recruitment.list_job_postings()
+        job_postings = self.recruitment.list_published_job_postings()
         results = self.matching_domain_service.filter_job_postings(intern, job_postings)
 
         has_new_suggestions = False

@@ -1,6 +1,5 @@
 from matching.domain.skills_matching_strategy import SkillsMatchingStrategy
 from matching.domain.suggestion import Suggestion
-from recruitment.api import JobPostingRef
 
 
 class MatchingDomainService:
@@ -29,10 +28,9 @@ class MatchingDomainService:
         return suggestion
 
     def filter_job_postings(self, intern, job_postings, threshold=50.0):
+        """Scores the given job postings; publication is filtered upstream, in SQL."""
         results = []
         for job_posting in job_postings:
-            if job_posting.status != JobPostingRef.STATUS_PUBLISHED:
-                continue
             suggestion = self.calculate_match(intern, job_posting)
             if suggestion is not None and suggestion.is_compatible(threshold):
                 results.append(suggestion)

@@ -18,6 +18,7 @@ class SqlAlchemyInternshipRepository(IInternshipRepository):
             model = InternshipModel(
                 job_application_id=internship.job_application_id,
                 intern_id=internship.intern_id,
+                company_id=internship.company_id,
             )
             db.session.add(model)
 
@@ -72,12 +73,10 @@ class SqlAlchemyInternshipRepository(IInternshipRepository):
         model = InternshipModel.query.filter_by(job_application_id=job_application_id).first()
         return self._to_internship_domain(model)
 
-    def find_by_job_application_ids(self, job_application_ids):
-        if not job_application_ids:
-            return []
+    def find_by_company_id(self, company_id):
         models = (
             InternshipModel.query
-            .filter(InternshipModel.job_application_id.in_(job_application_ids))
+            .filter_by(company_id=company_id)
             .order_by(InternshipModel.id)
             .all()
         )
@@ -100,6 +99,7 @@ class SqlAlchemyInternshipRepository(IInternshipRepository):
             id=model.id,
             job_application_id=model.job_application_id,
             intern_id=model.intern_id,
+            company_id=model.company_id,
             status=model.status,
             deliverables=deliverables,
             evaluations=evaluations,

@@ -35,7 +35,7 @@ def serialize_job_application_with_posting(job_application, job_posting):
     return item
 
 
-def serialize_candidate(job_application, intern, internship):
+def serialize_candidate(job_application, intern):
     item = serialize_job_application(job_application)
     item["practicante"] = (
         {
@@ -49,7 +49,7 @@ def serialize_candidate(job_application, intern, internship):
         if intern
         else None
     )
-    item["practica_iniciada"] = internship is not None
+    item["practica_iniciada"] = job_application.internship_started
     return item
 
 
@@ -90,7 +90,7 @@ def list_job_posting_applications(job_posting_id):
         user_id, job_posting_id
     )
     return jsonify([
-        serialize_candidate(r.job_application, r.intern, r.internship)
+        serialize_candidate(r.job_application, r.intern)
         for r in results
     ]), 200
 

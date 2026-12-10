@@ -65,6 +65,7 @@ def internship_data(app_context):
     return {
         "postulacion_id": job_application.id,
         "practicante_id": intern.id,
+        "empresa_id": company.id,
     }
 
 
@@ -77,6 +78,7 @@ def make_internship(internship_data, *, deliverables=None, evaluations=None):
     return Internship(
         job_application_id=internship_data["postulacion_id"],
         intern_id=internship_data["practicante_id"],
+        company_id=internship_data["empresa_id"],
         deliverables=deliverables,
         evaluations=evaluations,
     )
@@ -105,6 +107,7 @@ def test_save_persists_internship_deliverable_and_evaluation(
     assert orm_model is not None
     assert orm_model.job_application_id == internship_data["postulacion_id"]
     assert orm_model.intern_id == internship_data["practicante_id"]
+    assert orm_model.company_id == internship_data["empresa_id"]
     assert orm_model.status == Internship.STATUS_IN_PROGRESS
     assert len(orm_model.deliverables) == 1
     assert orm_model.deliverables[0].file_name == "informe.pdf"
@@ -211,15 +214,15 @@ def test_save_removes_children_dropped_from_the_aggregate(
     assert db.session.get(EvaluationModel, removed_evaluation_id) is None
 
 
-def test_find_by_job_application_ids_filters_and_orders_by_id(
+def test_find_by_company_id_filters_and_keeps_the_company_id(
     app_context,
     repository,
     internship_data,
 ):
     saved = repository.save(make_internship(internship_data))
 
-    result = repository.find_by_job_application_ids([99999, internship_data["postulacion_id"]])
+    result = repository.find_by_company_id(internship_data["empresa_id"])
     assert [item.id for item in result] == [saved.id]
+    assert result[0].company_id == internship_data["empresa_id"]
 
-    assert repository.find_by_job_application_ids([99999]) == []
-    assert repository.find_by_job_application_ids([]) == []
+    assert repository.find_by_company_id(99999) == []

@@ -7,8 +7,7 @@ from unittest.mock import create_autospec
 
 from internships.application.internship_application_service import InternshipApplicationService
 from recruitment.domain.job_posting import JobPosting
-from recruitment.api import RecruitmentApi
-from recruitment.domain.job_application import JobApplication
+from recruitment.api import JobApplicationRef, RecruitmentApi
 from profiles.api import ProfilesApi
 from internships.domain.deliverable import Deliverable
 from internships.domain.evaluation import Evaluation
@@ -40,12 +39,13 @@ class TestInternshipApplicationService(unittest.TestCase):
             id=INTERNSHIP_ID,
             job_application_id=JOB_APPLICATION_ID,
             intern_id=INTERN_ID,
+            company_id=COMPANY_ID,
         )
-        self.job_application = JobApplication(
+        self.job_application = JobApplicationRef(
             id=JOB_APPLICATION_ID,
             job_posting_id=JOB_POSTING_ID,
             intern_id=INTERN_ID,
-            status=JobApplication.STATUS_SELECTED,
+            status="seleccionada",
         )
         self.job_posting = JobPosting(
             id=JOB_POSTING_ID,
@@ -74,7 +74,9 @@ class TestInternshipApplicationService(unittest.TestCase):
         self.assertIs(result, saved_internship)
         self.assertEqual(JOB_APPLICATION_ID, saved_internship.job_application_id)
         self.assertEqual(INTERN_ID, saved_internship.intern_id)
+        self.assertEqual(COMPANY_ID, saved_internship.company_id)
         self.assertEqual(Internship.STATUS_IN_PROGRESS, saved_internship.status)
+        self.recruitment.mark_internship_started.assert_called_once_with(JOB_APPLICATION_ID)
 
     def test_does_not_start_if_the_job_application_does_not_exist(self):
         self.recruitment.find_job_application.return_value = None
@@ -84,7 +86,12 @@ class TestInternshipApplicationService(unittest.TestCase):
         self.internship_list.save.assert_not_called()
 
     def test_does_not_start_if_the_job_application_is_not_selected(self):
-        self.job_application.status = JobApplication.STATUS_PENDING
+        self.recruitment.find_job_application.return_value = JobApplicationRef(
+            id=JOB_APPLICATION_ID,
+            job_posting_id=JOB_POSTING_ID,
+            intern_id=INTERN_ID,
+            status="pendiente",
+        )
         with self.assertRaisesRegex(ValueError, "debe estar seleccionada"):
             self.service.start_internship(COMPANY_USER_ID, JOB_APPLICATION_ID)
         self.recruitment.find_job_posting.assert_not_called()
@@ -106,6 +113,7 @@ class TestInternshipApplicationService(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ya fue iniciada"):
             self.service.start_internship(COMPANY_USER_ID, JOB_APPLICATION_ID)
         self.internship_list.save.assert_not_called()
+        self.recruitment.mark_internship_started.assert_not_called()
 
     def test_bdd_start_internship_rejects_user_without_company(self):
         # Dado un usuario sin perfil de empresa
@@ -199,8 +207,8 @@ class TestInternshipApplicationService(unittest.TestCase):
         result = self.service.evaluate(COMPANY_ID, INTERNSHIP_ID, 85)
 
         self.internship_list.find_by_id.assert_called_once_with(INTERNSHIP_ID)
-        self.recruitment.find_job_application.assert_called_once_with(JOB_APPLICATION_ID)
-        self.recruitment.find_job_posting.assert_called_once_with(JOB_POSTING_ID)
+        self.recruitment.find_job_application.assert_not_called()
+        self.recruitment.find_job_posting.assert_not_called()
         self.assertEqual(85, self.internship.evaluations[0].score)
         self.internship_list.save.assert_called_once_with(self.internship)
         self.assertIs(result, self.internship)
@@ -236,22 +244,12 @@ class TestInternshipApplicationService(unittest.TestCase):
             self.service.evaluate(COMPANY_USER_ID, INTERNSHIP_ID, 85)
         self.recruitment.find_job_application.assert_not_called()
 
-    def test_evaluate_rejects_missing_job_application(self):
-        self.recruitment.find_job_application.return_value = None
-        with self.assertRaisesRegex(ValueError, "Postulación no encontrada"):
-            self.service.evaluate(COMPANY_USER_ID, INTERNSHIP_ID, 85)
-        self.recruitment.find_job_posting.assert_not_called()
-
-    def test_evaluate_rejects_missing_job_posting(self):
-        self.recruitment.find_job_posting.return_value = None
-        with self.assertRaisesRegex(ValueError, "Convocatoria no encontrada"):
-            self.service.evaluate(COMPANY_USER_ID, INTERNSHIP_ID, 85)
-
     def test_evaluate_rejects_foreign_company(self):
         self.profiles.find_company_by_user_id.return_value = SimpleNamespace(id=999)
         with self.assertRaisesRegex(ValueError, "convocatoria de esta empresa"):
             self.service.evaluate(999, INTERNSHIP_ID, 85)
         self.internship_list.save.assert_not_called()
+        self.recruitment.find_job_application.assert_not_called()
 
     def test_evaluate_propagates_invalid_score_and_does_not_save(self):
         with self.assertRaisesRegex(ValueError, "entre 0 y 100"):
@@ -278,8 +276,7 @@ class TestInternshipApplicationService(unittest.TestCase):
 
         self.assertIs(evaluation, deleted)
         self.assertEqual([], self.internship.evaluations)
-        self.recruitment.find_job_application.assert_called_once_with(JOB_APPLICATION_ID)
-        self.recruitment.find_job_posting.assert_called_once_with(JOB_POSTING_ID)
+        self.recruitment.find_job_application.assert_not_called()
         self.internship_list.save.assert_called_once_with(self.internship)
 
     def test_remove_evaluation_rejects_missing_internship(self):
@@ -313,22 +310,12 @@ class TestInternshipApplicationService(unittest.TestCase):
             self.service.finish(COMPANY_USER_ID, INTERNSHIP_ID)
         self.internship_list.save.assert_not_called()
 
-    def test_company_operation_rejects_missing_job_application(self):
-        self.recruitment.find_job_application.return_value = None
-        with self.assertRaisesRegex(ValueError, "Postulación no encontrada"):
-            self.service.finish(COMPANY_USER_ID, INTERNSHIP_ID)
-        self.recruitment.find_job_posting.assert_not_called()
-
-    def test_company_operation_rejects_missing_job_posting(self):
-        self.recruitment.find_job_posting.return_value = None
-        with self.assertRaisesRegex(ValueError, "Convocatoria no encontrada"):
-            self.service.finish(COMPANY_USER_ID, INTERNSHIP_ID)
-
     def test_company_operation_rejects_foreign_company(self):
         self.profiles.find_company_by_user_id.return_value = SimpleNamespace(id=999)
         with self.assertRaisesRegex(ValueError, "no pertenece a esta empresa"):
             self.service.finish(999, INTERNSHIP_ID)
         self.internship_list.save.assert_not_called()
+        self.recruitment.find_job_application.assert_not_called()
 
     # Queries and visibility
     def test_lists_the_interns_internships(self):
@@ -341,18 +328,19 @@ class TestInternshipApplicationService(unittest.TestCase):
         self.internship_list.find_by_intern_id.assert_called_once_with(INTERN_ID)
         self.profiles.find_company_by_user_id.assert_not_called()
 
-    def test_lists_company_internships_through_the_recruitment_api(self):
-        internship_2 = Internship(id=8, job_application_id=22, intern_id=31)
+    def test_lists_company_internships_by_their_own_company_id(self):
+        internship_2 = Internship(
+            id=8, job_application_id=22, intern_id=31, company_id=COMPANY_ID
+        )
         self.profiles.find_intern_by_user_id.return_value = None
         self.profiles.find_company_by_user_id.return_value = self.company
-        self.recruitment.job_application_ids_for_company.return_value = [JOB_APPLICATION_ID, 21, 22]
-        self.internship_list.find_by_job_application_ids.return_value = [self.internship, internship_2]
+        self.internship_list.find_by_company_id.return_value = [self.internship, internship_2]
 
         result = self.service.list_for_user(COMPANY_USER_ID)
 
         self.assertEqual([self.internship, internship_2], result)
-        self.recruitment.job_application_ids_for_company.assert_called_once_with(COMPANY_ID)
-        self.internship_list.find_by_job_application_ids.assert_called_once_with([JOB_APPLICATION_ID, 21, 22])
+        self.internship_list.find_by_company_id.assert_called_once_with(COMPANY_ID)
+        self.recruitment.find_job_application.assert_not_called()
 
     def test_list_rejects_user_without_profile(self):
         self.profiles.find_intern_by_user_id.return_value = None
@@ -368,7 +356,7 @@ class TestInternshipApplicationService(unittest.TestCase):
 
         self.assertIs(self.internship, result)
         self.profiles.find_company_by_user_id.assert_called_once_with(COMPANY_USER_ID)
-        self.recruitment.find_job_application.assert_called_once_with(JOB_APPLICATION_ID)
+        self.recruitment.find_job_application.assert_not_called()
 
     def test_visible_query_rejects_missing_internship(self):
         self.internship_list.find_by_id.return_value = None

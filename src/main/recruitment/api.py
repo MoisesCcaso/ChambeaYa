@@ -4,14 +4,14 @@ from dataclasses import dataclass
 
 from recruitment.domain.job_application import JobApplication
 from recruitment.domain.job_posting import JobPosting
+from recruitment.messages import JOB_APPLICATION_NOT_FOUND
+from shared.errors import NotFoundError
 
 __all__ = ["JobApplicationRef", "JobPostingRef", "RecruitmentApi"]
 
 
 @dataclass(frozen=True)
 class JobPostingRef:
-    STATUS_PUBLISHED = JobPosting.STATUS_PUBLISHED
-
     id: int
     company_id: int
     title: str
@@ -23,12 +23,15 @@ class JobPostingRef:
 
 @dataclass(frozen=True)
 class JobApplicationRef:
-    STATUS_SELECTED = JobApplication.STATUS_SELECTED
-
     id: int
     job_posting_id: int
     intern_id: int
     status: str
+    internship_started: bool = False
+
+    @property
+    def is_selected(self) -> bool:
+        return self.status == JobApplication.STATUS_SELECTED
 
 
 class RecruitmentApi:
@@ -42,16 +45,17 @@ class RecruitmentApi:
     def find_job_application(self, job_application_id):
         return self._job_application_ref(self._job_applications.find_by_id(job_application_id))
 
-    def list_job_postings(self):
-        return [self._job_posting_ref(posting) for posting in self._job_postings.find_all()]
+    def list_published_job_postings(self):
+        """Only the published job postings; the filter runs in SQL."""
+        return [self._job_posting_ref(posting) for posting in self._job_postings.find_published()]
 
-    def job_application_ids_for_company(self, company_id):
-        # shortcut: one query per job posting; add a joined repository query if companies get many postings.
-        return [
-            job_application.id
-            for job_posting in self._job_postings.find_by_company_id(company_id)
-            for job_application in self._job_applications.find_by_job_posting_id(job_posting.id)
-        ]
+    def mark_internship_started(self, job_application_id):
+        """Called by internships so recruitment can lock the decision on the application."""
+        job_application = self._job_applications.find_by_id(job_application_id)
+        if job_application is None:
+            raise NotFoundError(JOB_APPLICATION_NOT_FOUND)
+        job_application.mark_internship_started()
+        self._job_applications.save(job_application)
 
     @staticmethod
     def _job_posting_ref(posting):
@@ -76,4 +80,5 @@ class RecruitmentApi:
             job_posting_id=application.job_posting_id,
             intern_id=application.intern_id,
             status=application.status,
+            internship_started=application.internship_started,
         )

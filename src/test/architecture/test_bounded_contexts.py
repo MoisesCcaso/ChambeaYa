@@ -203,3 +203,53 @@ def test_controllers_do_not_call_repositories():
             for match in matches:
                 violations.append(f"{rel(path)} calls {match})")
     assert violations == [], "controllers must not access repositories directly:\n" + "\n".join(violations)
+
+
+def context_dependency_graph():
+    """Edges context -> context from imports and from the services the container wires."""
+    from bootstrap.app import create_app
+    from bootstrap.dependencies import DependencyContainer
+
+    graph = {context: set() for context in CONTEXTS}
+    for context in CONTEXTS:
+        for path in modules_of(context):
+            for module in imported_modules(path):
+                top = module.split(".")[0]
+                if top in CONTEXTS and top != context:
+                    graph[context].add(top)
+
+    container = DependencyContainer()
+    with create_app("testing").app_context():
+        for getter in sorted(n for n in dir(container) if n.startswith("get_") and n.endswith("_service")):
+            service = getattr(container, getter)()
+            own = type(service).__module__.split(".")[0]
+            for value in vars(service).values():
+                dependency = type(value).__module__.split(".")[0]
+                if dependency in CONTEXTS and dependency != own:
+                    graph[own].add(dependency)
+    return graph
+
+
+def find_cycles(graph):
+    cycles = []
+
+    def visit(node, path):
+        for neighbour in sorted(graph[node]):
+            if neighbour in path:
+                cycles.append(" -> ".join(path[path.index(neighbour):] + [neighbour]))
+            else:
+                visit(neighbour, path + [neighbour])
+
+    for start in sorted(graph):
+        visit(start, [start])
+    return sorted(set(cycles))
+
+
+def test_find_cycles_detects_a_cycle():
+    assert find_cycles({"a": {"b"}, "b": {"a"}, "c": set()}) == ["a -> b -> a", "b -> a -> b"]
+    assert find_cycles({"a": {"b"}, "b": {"c"}, "c": set()}) == []
+
+
+def test_contexts_do_not_depend_on_each_other_in_a_cycle():
+    """A1: recruitment and internships used to depend on each other (acyclic dependencies)."""
+    assert find_cycles(context_dependency_graph()) == []

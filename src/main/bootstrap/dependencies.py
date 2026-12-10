@@ -106,7 +106,6 @@ class DependencyContainer:
             self.get_job_application_repository(),
             self.get_job_posting_repository(),
             profiles=self.get_profiles_api(),
-            internships=self.get_internships_api(),
             event_bus=self.get_event_bus(),
         )
 

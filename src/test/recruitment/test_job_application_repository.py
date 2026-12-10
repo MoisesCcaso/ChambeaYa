@@ -119,6 +119,19 @@ class TestJobApplicationRepository(unittest.TestCase):
         reloaded = self.repository.find_by_id(saved.id)
         self.assertEqual(reloaded.status, JobApplication.STATUS_SELECTED)
 
+    def test_internship_started_flag_is_persisted(self):
+        saved = self.repository.save(JobApplication(
+            job_posting_id=self.job_posting_1.id,
+            intern_id=self.intern_1.id,
+            status=JobApplication.STATUS_SELECTED,
+        ))
+        self.assertFalse(self.repository.find_by_id(saved.id).internship_started)
+
+        saved.mark_internship_started()
+        self.repository.save(saved)
+
+        self.assertTrue(self.repository.find_by_id(saved.id).internship_started)
+
     def test_save_all_persists_several_applications_in_one_transaction(self):
         p1 = self.repository.save(JobApplication(
             job_posting_id=self.job_posting_1.id,

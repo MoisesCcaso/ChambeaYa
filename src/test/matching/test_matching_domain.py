@@ -238,18 +238,16 @@ class MatchingDomainServiceFilterTest(unittest.TestCase):
     def test_empty_list_returns_empty_list(self):
         self.assertEqual([], self.service.filter_job_postings(self.intern, []))
 
-    def test_excludes_draft_and_closed_job_postings(self):
+    def test_does_not_filter_by_publication_status(self):
+        # Publication is filtered upstream in SQL (RecruitmentApi.list_published_job_postings);
+        # the domain service only scores what it receives.
         job_postings = [
             create_job_posting(["python"], id=1, status=JobPosting.STATUS_DRAFT),
             create_job_posting(["python"], id=2, status=JobPosting.STATUS_CLOSED),
             create_job_posting(["python"], id=3, status=JobPosting.STATUS_PUBLISHED),
         ]
         results = self.service.filter_job_postings(self.intern, job_postings)
-        self.assertEqual([3], [r.job_posting_id for r in results])
-
-    def test_excludes_job_postings_without_status(self):
-        job_postings = [create_job_posting(["python"], id=1, status=None)]
-        self.assertEqual([], self.service.filter_job_postings(self.intern, job_postings))
+        self.assertEqual({1, 2, 3}, {r.job_posting_id for r in results})
 
     def test_excludes_those_below_the_default_threshold(self):
         job_postings = [

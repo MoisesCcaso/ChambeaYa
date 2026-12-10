@@ -26,11 +26,6 @@ class InternshipsApi:
     def find_internship(self, internship_id):
         return self._internship_ref(self._internships.find_by_id(internship_id))
 
-    def find_by_job_application_id(self, job_application_id):
-        return self._internship_ref(
-            self._internships.find_by_job_application_id(job_application_id)
-        )
-
     def get_for_user(self, user_id, internship_id):
         """Returns the internship if the user may see it; raises NotFound/Forbidden otherwise."""
         return self._internship_ref(self._service.get_for_user(user_id, internship_id))

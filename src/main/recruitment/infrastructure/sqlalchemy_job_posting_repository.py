@@ -33,6 +33,15 @@ class SqlAlchemyJobPostingRepository(IJobPostingRepository):
         models = JobPostingModel.query.all()
         return [self._to_job_posting_domain(model) for model in models]
 
+    def find_published(self):
+        models = (
+            JobPostingModel.query
+            .filter_by(status=JobPosting.STATUS_PUBLISHED)
+            .order_by(JobPostingModel.id)
+            .all()
+        )
+        return [self._to_job_posting_domain(model) for model in models]
+
     def find_by_company_id(self, company_id):
         models = JobPostingModel.query.filter_by(company_id=company_id).all()
         return [self._to_job_posting_domain(model) for model in models]

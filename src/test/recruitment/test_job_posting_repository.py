@@ -149,6 +149,20 @@ class TestJobPostingRepository(unittest.TestCase):
         missing_deleted = self.repository.delete(99999)
         self.assertFalse(missing_deleted)
 
+    def test_find_published_only_returns_published_job_postings(self):
+        for company, title, status in (
+            (self.company_1, "Publicada A", JobPosting.STATUS_PUBLISHED),
+            (self.company_2, "Publicada B", JobPosting.STATUS_PUBLISHED),
+            (self.company_1, "Borrador", JobPosting.STATUS_DRAFT),
+            (self.company_2, "Cerrada", JobPosting.STATUS_CLOSED),
+        ):
+            self.repository.save(JobPosting(company_id=company.id, title=title, status=status))
+
+        published = self.repository.find_published()
+
+        self.assertEqual(["Publicada A", "Publicada B"], [item.title for item in published])
+        self.assertTrue(all(item.status == JobPosting.STATUS_PUBLISHED for item in published))
+
     def test_search_by_status_and_text_match(self):
         c1 = JobPosting(
             company_id=self.company_1.id,

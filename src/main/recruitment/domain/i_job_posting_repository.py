@@ -15,6 +15,10 @@ class IJobPostingRepository(ABC):
         pass
 
     @abstractmethod
+    def find_published(self):
+        pass
+
+    @abstractmethod
     def search(self, query=None, status=None):
         pass
 
