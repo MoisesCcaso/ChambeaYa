@@ -3,7 +3,6 @@
 from dataclasses import dataclass
 
 from recruitment.domain.job_application import JobApplication
-from recruitment.domain.job_posting import JobPosting
 from recruitment.messages import JOB_APPLICATION_NOT_FOUND
 from shared.errors import NotFoundError
 

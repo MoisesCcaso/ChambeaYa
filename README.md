@@ -566,13 +566,13 @@ La inyección de dependencias ocurre en **`bootstrap/dependencies.py`**. Ahí se
 
 `create_app` registra el contenedor en `app.extensions["container"]` y los controladores lo usan mediante `shared.web.container`. Así ningún contexto importa `bootstrap`: la dependencia va solo de `bootstrap` hacia los contextos, nunca al revés.
 
-| Fachada (`<contexto>/api.py`) | Métodos que usan los demás contextos |
-|-------------------------------|--------------------------------------|
-| `IdentityApi` | `find_user(user_id)` |
-| `ProfilesApi` | `find_intern_by_user_id`, `find_intern_by_id`, `find_company_by_user_id` |
-| `RecruitmentApi` | `find_job_posting`, `find_job_application`, `list_job_postings`, `job_application_ids_for_company` |
-| `InternshipsApi` | `find_internship`, `find_by_job_application_id`, `get_for_user` |
-| `NotificationsApi` | `notify(recipient_user_id, notification_type, message, metadata)` |
+| Fachada (`<contexto>/api.py`) | Métodos que usan los demás contextos | DTO inmutable que devuelve |
+|-------------------------------|--------------------------------------|----------------------------|
+| `IdentityApi` | `require_active_user(user_id, role)`, `find_user_summary(user_id)` | `UserSummary` (sin credenciales) |
+| `ProfilesApi` | `find_intern_by_user_id`, `find_intern_by_id`, `find_company_by_user_id` | `InternRef`, `CompanyRef` |
+| `RecruitmentApi` | `find_job_posting`, `find_job_application`, `list_published_job_postings`, `mark_internship_started` | `JobPostingRef`, `JobApplicationRef` |
+| `InternshipsApi` | `find_internship`, `get_for_user` | `InternshipRef` |
+| `NotificationsApi` | `notify(...)` (Open Host disponible; hoy los contextos notifican por eventos) | — |
 
 ## 5.4 Context Map
 
@@ -585,33 +585,34 @@ flowchart LR
     internships["internships<br/>(Internship)"]
     certification["certification<br/>(Certificate)"]
     notifications["notifications<br/>(Notification)"]
-    shared[["shared kernel<br/>db · errors · messages"]]
+    shared[["shared kernel<br/>db · errors · eventos · auth JWT"]]
 
     identity -- "U/D · IdentityApi" --> profiles
     profiles -- "U/D · ProfilesApi" --> recruitment
     profiles -- "U/D · ProfilesApi" --> matching
     profiles -- "U/D · ProfilesApi" --> internships
     profiles -- "U/D · ProfilesApi" --> certification
+    profiles -- "U/D · ProfilesApi" --> notifications
     recruitment -- "U/D · RecruitmentApi" --> matching
     recruitment -- "U/D · RecruitmentApi" --> internships
     recruitment -- "U/D · RecruitmentApi" --> certification
-    internships <-. "partnership · InternshipsApi" .-> recruitment
     internships -- "U/D · InternshipsApi" --> certification
-    recruitment -- "NotificationsApi" --> notifications
-    internships -- "NotificationsApi" --> notifications
-    certification -- "NotificationsApi" --> notifications
-    matching -- "NotificationsApi" --> notifications
+    recruitment -. "eventos" .-> notifications
+    internships -. "eventos" .-> notifications
+    certification -. "eventos" .-> notifications
+    matching -. "eventos" .-> notifications
 ```
+
+Las flechas van del contexto que provee (*upstream*) al que consume (*downstream*). El grafo no tiene ciclos (lo verifica la regla 11 de §5.5).
 
 | Relación | Tipo | Cómo se integran |
 |----------|------|------------------|
-| identity → profiles | Customer/Supplier + Published Language | `profiles` recibe `IdentityApi` (`find_user`) y usa `identity.api.User` (roles y estados) |
-| profiles → recruitment, matching, internships, certification | Customer/Supplier | Reciben `ProfilesApi` por constructor (`find_intern_by_user_id`, `find_company_by_user_id`, …) |
-| recruitment → matching, internships, certification | Customer/Supplier + Published Language | Reciben `RecruitmentApi`; `recruitment.api` publica además `JobPosting` y `JobApplication` |
-| internships ↔ recruitment | Partnership | `recruitment` consulta `InternshipsApi.find_by_job_application_id` para saber si una postulación ya tiene práctica; `internships` lista las prácticas de una empresa con `RecruitmentApi.job_application_ids_for_company` |
-| internships → certification | Customer/Supplier + Published Language | `certification` usa `InternshipsApi` (`find_internship`, `get_for_user`) e `internships.api.Internship` |
-| * → notifications | Subdominio genérico (Open Host Service) | Los contextos llaman a `NotificationsApi.notify(...)` |
-| todos → shared | Shared Kernel | `db`, `TimestampMixin`, `DomainError`/`NotFoundError`/…, mensajes compartidos |
+| identity → profiles | Customer/Supplier + Published Language | `profiles` recibe `IdentityApi`: `require_active_user` aplica la regla de rol y estado dentro de identity, y `UserSummary` no expone credenciales |
+| profiles → recruitment, matching, internships, certification, notifications | Customer/Supplier + Published Language | Reciben `ProfilesApi` por constructor y obtienen `InternRef`/`CompanyRef` |
+| recruitment → matching, internships, certification | Customer/Supplier + Published Language | Reciben `RecruitmentApi` y obtienen `JobPostingRef`/`JobApplicationRef`. `internships` avisa con `mark_internship_started` cuando inicia una práctica, así `recruitment` no depende de `internships` |
+| internships → certification | Customer/Supplier + Anticorruption Layer | `certification` traduce `InternshipRef` a su propio modelo `CertifiableInternship` |
+| recruitment, internships, certification, matching → notifications | Eventos de dominio (Publish/Subscribe) | Publican `CandidateSelected`, `CandidateRejected`, `CandidateReconsidered`, `InternshipEvaluated`, `CertificateIssued`, `SuggestionsCalculated` en el `InMemoryEventBus`; `NotificationEventHandler` se suscribe y resuelve el destinatario con `ProfilesApi` |
+| todos → shared | Shared Kernel | `db`, `TimestampMixin`, errores (`DomainError`, `NotFoundError`, …), eventos de dominio, `auth` (JWT) y `web` (contenedor) |
 
 ### Propiedad de los datos
 
