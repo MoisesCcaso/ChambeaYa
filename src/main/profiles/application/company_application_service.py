@@ -7,12 +7,11 @@ from shared.errors import DomainError
 class CompanyApplicationService:
     """Application service for the company profile lifecycle (SOLID-SRP)."""
 
-    def __init__(self, company_repository=None, identity=None):
+    def __init__(self, company_repository, identity):
         self.company_repository = company_repository
         self.identity = identity
 
     def update_company(self, user_id, data):
-        self._require_repositories()
         self.identity.require_active_user(user_id, "empresa")
         dto = UpdateCompanyDTO.from_dict(data)
         company = self.company_repository.find_company_by_user_id(user_id)
@@ -33,14 +32,7 @@ class CompanyApplicationService:
     update_profile = update_company
 
     def get_company_profile(self, user_id):
-        self._require_repositories()
         self.identity.require_active_user(user_id, "empresa")
         return self.company_repository.find_company_by_user_id(user_id)
 
     get_profile = get_company_profile
-
-    def _require_repositories(self):
-        if self.company_repository is None:
-            raise RuntimeError("CompanyApplicationService requires a company repository")
-        if self.identity is None:
-            raise RuntimeError("CompanyApplicationService requires the identity API")

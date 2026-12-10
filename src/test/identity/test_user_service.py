@@ -306,22 +306,6 @@ class TestUserService(unittest.TestCase):
         self.assertIs(result, user)
         self.repository.find_by_id.assert_called_once_with(7)
 
-    def test_without_repository_raises_runtime_error(self):
-        service = UserApplicationService()
-        with self.assertRaises(RuntimeError):
-            service.register_user(
-                "a@b.c", "Abcdefg1", "Abcdefg1", User.ROLE_INTERN
-            )
-
-    def test_registration_without_email_sender_raises_runtime_error(self):
-        service = UserApplicationService(user_repository=self.repository)
-        self.repository.find_by_email.return_value = None
-
-        with self.assertRaises(RuntimeError):
-            service.register_user(
-                "a@b.c", "Abcdefg1", "Abcdefg1", User.ROLE_INTERN
-            )
-
     def test_normalize_email_returns_normalized_valid_email(self):
         result = self.service._normalize_email("  Ana.PEREZ@Example.COM ")
         self.assertEqual(result, "ana.perez@example.com")

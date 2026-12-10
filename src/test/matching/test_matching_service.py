@@ -86,18 +86,6 @@ class TestMatchingApplicationService(TestCase):
         self.recruitment.list_published_job_postings.assert_not_called()
         self.matching_domain_service.filter_job_postings.assert_not_called()
 
-    def test_requires_the_three_repositories(self):
-        service = MatchingApplicationService(
-            profiles=self.profiles,
-            recruitment=self.recruitment,
-            matching_domain_service=self.matching_domain_service,
-        )
-
-        with self.assertRaisesRegex(RuntimeError, "suggestion repository"):
-            service.suggest_job_postings(user_id=5)
-
-        self.profiles.find_intern_by_user_id.assert_not_called()
-
     def test_bdd_calculate_for_intern_notifies_when_suggestions_exist(self):
         from shared.domain_events import SuggestionsCalculated
 

@@ -246,31 +246,6 @@ class TestProfileService(unittest.TestCase):
         self.assertTrue(self.intern_service.verify_profile(10))
         self.assertEqual(self.intern_service.get_reputation_score(10), 65.0)
 
-    def test_requires_configured_repositories(self):
-        without_profile_repo = InternApplicationService(
-            intern_repository=None, identity=self.identity
-        )
-        with self.assertRaisesRegex(
-            RuntimeError, "requires an intern repository"
-        ):
-            without_profile_repo.get_intern_profile(10)
-
-        without_identity = InternApplicationService(
-            intern_repository=self.profile_repository, identity=None
-        )
-        with self.assertRaisesRegex(
-            RuntimeError, "requires the identity API"
-        ):
-            without_identity.get_intern_profile(10)
-
-        without_company_repo = CompanyApplicationService(
-            company_repository=None, identity=self.identity
-        )
-        with self.assertRaisesRegex(
-            RuntimeError, "requires a company repository"
-        ):
-            without_company_repo.get_company_profile(20)
-
 
 class TestInternApplicationService(unittest.TestCase):
     """Isolated tests for InternApplicationService using the segregated IInternRepository."""
@@ -293,11 +268,6 @@ class TestInternApplicationService(unittest.TestCase):
         self.assertIn("FastAPI", intern.skills)
         self.intern_repo.save_intern.assert_called_once()
 
-    def test_requires_repositories(self):
-        without_repo = InternApplicationService(intern_repository=None, identity=self.user_repo)
-        with self.assertRaises(RuntimeError):
-            without_repo.get_profile(22)
-
 
 class TestCompanyApplicationService(unittest.TestCase):
     """Isolated tests for CompanyApplicationService using the segregated ICompanyRepository."""
@@ -319,11 +289,6 @@ class TestCompanyApplicationService(unittest.TestCase):
         company = self.service.update_company(33, {"razon_social": "Acme SAC", "ruc": "20100070988"})
         self.assertEqual(company.legal_name, "Acme SAC")
         self.company_repo.save_company.assert_called_once()
-
-    def test_requires_repositories(self):
-        without_repo = CompanyApplicationService(company_repository=None, identity=self.user_repo)
-        with self.assertRaises(RuntimeError):
-            without_repo.get_profile(33)
 
 
 if __name__ == "__main__":

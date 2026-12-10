@@ -29,36 +29,6 @@ class TestJobApplicationService(unittest.TestCase):
             profiles=self.mock_profiles,
         )
 
-    def test_require_repositories_raises_if_any_is_missing(self):
-        incomplete_services = [
-            JobApplicationService(None, self.mock_job_posting_repo, self.mock_profiles),
-            JobApplicationService(self.mock_job_application_repo, None, self.mock_profiles),
-            JobApplicationService(self.mock_job_application_repo, self.mock_job_posting_repo, None),
-        ]
-
-        for s in incomplete_services:
-            with self.assertRaises(RuntimeError) as ctx:
-                s.apply(user_id=1, job_posting_id=10)
-            self.assertIn("requires all of its repositories", str(ctx.exception))
-
-            with self.assertRaises(RuntimeError):
-                s.list_for_intern(1)
-
-            with self.assertRaises(RuntimeError):
-                s.list_for_job_posting(1, 10)
-
-            with self.assertRaises(RuntimeError):
-                s.select_candidate(1, 100)
-
-            with self.assertRaises(RuntimeError):
-                s.reject_candidate(1, 100)
-
-            with self.assertRaises(RuntimeError):
-                s.cancel(1, 100)
-
-            with self.assertRaises(RuntimeError):
-                s.reconsider_candidate(1, 100)
-
     # ------------------- apply tests -------------------
 
     def test_intern_profile_not_found_constant(self):

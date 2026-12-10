@@ -15,17 +15,15 @@ EMAIL_PATTERN = re.compile(
 class UserApplicationService:
     def __init__(
         self,
-        user_repository=None,
-        authentication_domain_service=None,
-        email_sender=None,
+        user_repository,
+        authentication_domain_service,
+        email_sender,
     ):
         self.user_repository = user_repository
         self.authentication_domain_service = authentication_domain_service
         self.email_sender = email_sender
 
     def register_user(self, email, password, password_confirmation, role):
-        self._require_repository()
-        self._require_email_sender()
 
         normalized_email = self._normalize_email(email)
         if self.user_repository.find_by_email(normalized_email) is not None:
@@ -62,7 +60,6 @@ class UserApplicationService:
         return user
 
     def authenticate(self, email, password):
-        self._require_repository()
 
         user = self.user_repository.find_by_email(self._normalize_email(email))
         if not self.authentication_domain_service.authenticate(user, password):
@@ -71,8 +68,6 @@ class UserApplicationService:
         return user
 
     def recover_password(self, email):
-        self._require_repository()
-        self._require_email_sender()
 
         user = self.user_repository.find_by_email(self._normalize_email(email))
         if user is None:
@@ -89,8 +84,6 @@ class UserApplicationService:
         return user
 
     def resend_activation(self, email):
-        self._require_repository()
-        self._require_email_sender()
 
         user = self.user_repository.find_by_email(self._normalize_email(email))
         if user is None or user.status == User.STATUS_ACTIVE:
@@ -107,7 +100,6 @@ class UserApplicationService:
         return user
 
     def activate_account(self, token):
-        self._require_repository()
 
         if not token:
             raise DomainError("El token de activación es obligatorio")
@@ -125,7 +117,6 @@ class UserApplicationService:
         return self.user_repository.save(user)
 
     def reset_password(self, token, new_password):
-        self._require_repository()
 
         if not token:
             raise DomainError("El token de recuperación es obligatorio")
@@ -144,16 +135,7 @@ class UserApplicationService:
         return self.user_repository.save(user)
 
     def find_by_id(self, user_id):
-        self._require_repository()
         return self.user_repository.find_by_id(user_id)
-
-    def _require_repository(self):
-        if self.user_repository is None:
-            raise RuntimeError("UserApplicationService requires a repository")
-
-    def _require_email_sender(self):
-        if self.email_sender is None:
-            raise RuntimeError("UserApplicationService requires an email sender")
 
     def _normalize_email(self, email):
         if not email:

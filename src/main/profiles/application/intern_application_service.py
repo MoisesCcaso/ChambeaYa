@@ -6,19 +6,17 @@ from shared.errors import ForbiddenError
 class InternApplicationService:
     """Application service for the intern profile lifecycle (SOLID-SRP)."""
 
-    def __init__(self, intern_repository=None, identity=None):
+    def __init__(self, intern_repository, identity):
         self.intern_repository = intern_repository
         self.identity = identity
 
     def get_intern_profile(self, user_id):
-        self._require_repositories()
         self.identity.require_active_user(user_id, "practicante")
         return self.intern_repository.find_intern_by_user_id(user_id)
 
     get_profile = get_intern_profile
 
     def update_intern(self, user_id, data):
-        self._require_repositories()
         self.identity.require_active_user(user_id, "practicante")
         dto = UpdateInternDTO.from_dict(data)
 
@@ -56,26 +54,22 @@ class InternApplicationService:
     update_profile = update_intern
 
     def add_skill(self, user_id, skill):
-        self._require_repositories()
         intern = self._get_or_create_intern(user_id)
         intern.add_skill(skill)
         return self.intern_repository.save_intern(intern)
 
     def add_education(self, user_id, education_entry):
-        self._require_repositories()
         intern = self._get_or_create_intern(user_id)
         intern.add_education(education_entry)
         return self.intern_repository.save_intern(intern)
 
     def register_identity(self, user_id, dni=None, university_id_card=None):
-        self._require_repositories()
         intern = self._get_or_create_intern(user_id)
         intern.update_details(dni=dni, university_id_card=university_id_card)
         intern.verify_identity()
         return self.intern_repository.save_intern(intern)
 
     def verify_profile(self, user_id):
-        self._require_repositories()
         intern = self.intern_repository.find_intern_by_user_id(user_id)
         if intern is None:
             raise ForbiddenError("Perfil de practicante no encontrado")
@@ -83,7 +77,6 @@ class InternApplicationService:
         return intern.identity_verified
 
     def get_reputation_score(self, user_id):
-        self._require_repositories()
         intern = self.intern_repository.find_intern_by_user_id(user_id)
         if intern is None:
             return 0.0
@@ -97,12 +90,6 @@ class InternApplicationService:
             intern = Intern(user_id=user_id)
 
         return intern
-
-    def _require_repositories(self):
-        if self.intern_repository is None:
-            raise RuntimeError("InternApplicationService requires an intern repository")
-        if self.identity is None:
-            raise RuntimeError("InternApplicationService requires the identity API")
 
     def _optional_text(self, value):
         if value is None:
