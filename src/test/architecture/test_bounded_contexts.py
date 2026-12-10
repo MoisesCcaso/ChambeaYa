@@ -43,10 +43,7 @@ def test_context_only_uses_other_contexts_through_their_api(context):
             top = module.split(".")[0]
             if top in CONTEXTS and top != context and module != f"{top}.api":
                 violations.append(f"{rel(path)} -> {module}")
-            if top == "bootstrap" and not (
-                module in ("bootstrap.dependencies", "bootstrap.auth")
-                and "/controllers/" in f"/{rel(path)}"
-            ):
+            if top == "bootstrap":  # bootstrap wires the contexts; they never depend on it (A9)
                 violations.append(f"{rel(path)} -> {module}")
     assert violations == [], "imports that cross a context boundary:\n" + "\n".join(violations)
 
@@ -61,7 +58,56 @@ def test_domain_layer_is_independent_of_outer_layers_and_frameworks(context):
                 parts[0] == context and len(parts) > 1 and parts[1] in ("application", "infrastructure", "controllers")
             ):
                 violations.append(f"{rel(path)} -> {module}")
-    assert violations == [], "the domain must not depend on outer layers:\n" + "\n".join(violations)
+            if parts[0] in CONTEXTS and parts[0] != context:  # A2: not even another context's api
+                violations.append(f"{rel(path)} -> {module}")
+    assert violations == [], "the domain must not depend on outer layers or other contexts:\n" + "\n".join(violations)
+
+
+def table_owners():
+    """Owner context of every table, deduced from the package of its ORM model (README §5.4)."""
+    import bootstrap.models  # noqa: F401  (registers every model in the metadata)
+    from shared.database import db
+
+    return {
+        mapper.local_table.name: mapper.class_.__module__.split(".")[0]
+        for mapper in db.Model.registry.mappers
+    }
+
+
+def test_every_table_belongs_to_exactly_one_context():
+    from shared.database import db
+
+    owners = table_owners()
+    assert set(owners.values()) <= set(CONTEXTS), owners
+    assert set(owners) == set(db.metadata.tables), "every table needs an ORM model inside a context"
+
+
+def test_foreign_keys_never_cross_a_context_boundary():
+    """A5: other contexts are referenced by plain ID; only FKs inside one context remain."""
+    from shared.database import db
+
+    owners = table_owners()
+    violations = [
+        f"{table.name}.{fk.parent.name} -> {fk.column.table.name} ({owners[table.name]} -> {owners[fk.column.table.name]})"
+        for table in db.metadata.tables.values()
+        for fk in table.foreign_keys
+        if owners[table.name] != owners[fk.column.table.name]
+    ]
+    assert violations == [], "foreign keys across contexts:\n" + "\n".join(violations)
+
+
+def test_orm_relationships_never_cross_a_context_boundary():
+    """A6: a context never navigates (or cascades into) another context's models."""
+    import bootstrap.models  # noqa: F401
+    from shared.database import db
+
+    violations = [
+        f"{mapper.class_.__name__}.{relation.key} -> {relation.mapper.class_.__name__}"
+        for mapper in db.Model.registry.mappers
+        for relation in mapper.relationships
+        if mapper.class_.__module__.split(".")[0] != relation.mapper.class_.__module__.split(".")[0]
+    ]
+    assert violations == [], "relationship() across contexts:\n" + "\n".join(violations)
 
 
 def test_shared_kernel_does_not_depend_on_contexts_or_bootstrap():
@@ -203,3 +249,53 @@ def test_controllers_do_not_call_repositories():
             for match in matches:
                 violations.append(f"{rel(path)} calls {match})")
     assert violations == [], "controllers must not access repositories directly:\n" + "\n".join(violations)
+
+
+def context_dependency_graph():
+    """Edges context -> context from imports and from the services the container wires."""
+    from bootstrap.app import create_app
+    from bootstrap.dependencies import DependencyContainer
+
+    graph = {context: set() for context in CONTEXTS}
+    for context in CONTEXTS:
+        for path in modules_of(context):
+            for module in imported_modules(path):
+                top = module.split(".")[0]
+                if top in CONTEXTS and top != context:
+                    graph[context].add(top)
+
+    container = DependencyContainer()
+    with create_app("testing").app_context():
+        for getter in sorted(n for n in dir(container) if n.startswith("get_") and n.endswith("_service")):
+            service = getattr(container, getter)()
+            own = type(service).__module__.split(".")[0]
+            for value in vars(service).values():
+                dependency = type(value).__module__.split(".")[0]
+                if dependency in CONTEXTS and dependency != own:
+                    graph[own].add(dependency)
+    return graph
+
+
+def find_cycles(graph):
+    cycles = []
+
+    def visit(node, path):
+        for neighbour in sorted(graph[node]):
+            if neighbour in path:
+                cycles.append(" -> ".join(path[path.index(neighbour):] + [neighbour]))
+            else:
+                visit(neighbour, path + [neighbour])
+
+    for start in sorted(graph):
+        visit(start, [start])
+    return sorted(set(cycles))
+
+
+def test_find_cycles_detects_a_cycle():
+    assert find_cycles({"a": {"b"}, "b": {"a"}, "c": set()}) == ["a -> b -> a", "b -> a -> b"]
+    assert find_cycles({"a": {"b"}, "b": {"c"}, "c": set()}) == []
+
+
+def test_contexts_do_not_depend_on_each_other_in_a_cycle():
+    """A1: recruitment and internships used to depend on each other (acyclic dependencies)."""
+    assert find_cycles(context_dependency_graph()) == []

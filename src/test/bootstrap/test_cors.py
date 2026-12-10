@@ -10,7 +10,7 @@ CLIENT = "http://127.0.0.1:5001"
 @pytest.fixture
 def client():
     app = create_app("testing")
-    app.config["SECRET_KEY"] = "testing-secret"
+    app.config["SECRET_KEY"] = "testing-secret-key-of-at-least-32-bytes"
     return app.test_client()
 
 

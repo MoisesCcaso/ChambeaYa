@@ -8,23 +8,30 @@ class Internship:
     STATUS_FINISHED = "FINALIZADA"
 
     def __init__(self, id=None, job_application_id=None, intern_id=None,
-                 status=None, deliverables=None, evaluations=None):
+                 company_id=None, status=None, deliverables=None, evaluations=None):
         self.id = id
         self.job_application_id = job_application_id
         self.intern_id = intern_id
+        self.company_id = company_id
         self.status = status or self.STATUS_IN_PROGRESS
         self.deliverables = deliverables or []
         self.evaluations = evaluations or []
 
     @classmethod
-    def start(cls, job_application_id, intern_id):
-        if job_application_id is None or intern_id is None:
-            raise DomainError("Se requiere postulación y practicante para iniciar la práctica")
+    def start(cls, job_application_id, intern_id, company_id):
+        if job_application_id is None or intern_id is None or company_id is None:
+            raise DomainError(
+                "Se requiere postulación, practicante y empresa para iniciar la práctica"
+            )
         return cls(
             job_application_id=job_application_id,
             intern_id=intern_id,
+            company_id=company_id,
             status=cls.STATUS_IN_PROGRESS,
         )
+
+    def belongs_to_company(self, company_id):
+        return self.company_id == company_id
 
     def upload_deliverable(self, file_name):
         if self.status == self.STATUS_FINISHED:

@@ -4,8 +4,14 @@ from shared.errors import ForbiddenError
 
 
 class MatchingApplicationService:
-    def __init__(self, suggestion_repository=None, profiles=None,
-                 recruitment=None, matching_domain_service=None, event_bus=None):
+    def __init__(
+        self,
+        suggestion_repository,
+        profiles,
+        recruitment,
+        matching_domain_service=None,
+        event_bus=None,
+    ):
         self.suggestion_repository = suggestion_repository
         self.profiles = profiles
         self.recruitment = recruitment
@@ -13,18 +19,14 @@ class MatchingApplicationService:
         self.event_bus = event_bus
 
     def suggest_job_postings(self, user_id, threshold=50.0):
-        self._require_repositories()
-
         intern = self.profiles.find_intern_by_user_id(user_id)
         if intern is None:
             raise ForbiddenError("Practicante no encontrado")
 
-        job_postings = self.recruitment.list_job_postings()
+        job_postings = self.recruitment.list_published_job_postings()
         return self.matching_domain_service.filter_job_postings(intern, job_postings, threshold)
 
     def calculate_for_intern(self, user_id):
-        self._require_repositories()
-
         intern = self.profiles.find_intern_by_user_id(user_id)
         if intern is None:
             raise ForbiddenError("Practicante no encontrado")
@@ -32,7 +34,7 @@ class MatchingApplicationService:
         existing = self.suggestion_repository.find_by_intern_id(intern.id) or []
         existing_job_posting_ids = {s.job_posting_id for s in existing}
 
-        job_postings = self.recruitment.list_job_postings()
+        job_postings = self.recruitment.list_published_job_postings()
         results = self.matching_domain_service.filter_job_postings(intern, job_postings)
 
         has_new_suggestions = False
@@ -51,11 +53,3 @@ class MatchingApplicationService:
             self.event_bus.publish(SuggestionsCalculated(user_id=user_id))
 
         return results
-
-    def _require_repositories(self):
-        if self.suggestion_repository is None:
-            raise RuntimeError("MatchingApplicationService requires a suggestion repository")
-        if self.profiles is None:
-            raise RuntimeError("MatchingApplicationService requires the profiles API")
-        if self.recruitment is None:
-            raise RuntimeError("MatchingApplicationService requires the recruitment API")

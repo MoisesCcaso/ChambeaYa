@@ -111,6 +111,7 @@ class TestInternshipRepositorySyncCollection(unittest.TestCase):
             id=5,
             job_application_id=1,
             intern_id=2,
+            company_id=3,
             status=Internship.STATUS_IN_PROGRESS,
             deliverables=[kept_deliverable, dropped_deliverable],
             evaluations=[eval_keep, eval_drop],

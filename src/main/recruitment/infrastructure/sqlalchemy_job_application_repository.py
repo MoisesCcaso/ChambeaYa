@@ -29,6 +29,7 @@ class SqlAlchemyJobApplicationRepository(IJobApplicationRepository):
             db.session.add(model)
 
         model.status = job_application.status
+        model.internship_started = job_application.internship_started
         return model
 
     def find_by_id(self, job_application_id):
@@ -59,4 +60,5 @@ class SqlAlchemyJobApplicationRepository(IJobApplicationRepository):
             job_posting_id=model.job_posting_id,
             intern_id=model.intern_id,
             status=model.status,
+            internship_started=model.internship_started,
         )

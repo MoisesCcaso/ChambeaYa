@@ -558,19 +558,21 @@ ChambeaYa/
 | **`<contexto>/infrastructure`** | Repositorios SQLAlchemy, modelos ORM, envío de correo | Su `domain` (implementa sus interfaces) y `shared` |
 | **`<contexto>/controllers`** | Blueprints Flask: HTTP, serialización JSON | Su `application`, `shared` y el contenedor de `bootstrap` (sus propios getters o las fachadas `get_*_api()` de otros contextos) |
 | **`<contexto>/api.py`** | API pública interna: fachada sobre sus repositorios y servicios, y entidades publicadas | Su `domain` y su `application` |
-| **`shared`** | Shared kernel: `db`, mixins, errores de negocio con su código HTTP, mensajes | Ningún contexto |
+| **`shared`** | Shared kernel técnico: `db`, mixins, errores de negocio con su código HTTP, eventos de dominio, autenticación JWT (`auth.py`) y acceso al contenedor (`web.py`) | Ningún contexto |
 | **`bootstrap`** | Composition root de la API: crea la app, conecta repositorios, servicios y fachadas, registra blueprints, CORS y errores | Todos los contextos |
 | **`client`** | Cliente (vistas): renderiza HTML y sirve CSS/JS que consumen la API REST | Solo Flask; nada del backend |
 
 La inyección de dependencias ocurre en **`bootstrap/dependencies.py`**. Ahí se crean los objetos concretos. Cada servicio recibe sus propios repositorios y, para hablar con otro contexto, la **fachada** de ese contexto (`get_profiles_api()`, `get_recruitment_api()`, …). Así un servicio de `recruitment` busca practicantes con `profiles.find_intern_by_user_id(...)` sin conocer el repositorio ni el código de `profiles`.
 
-| Fachada (`<contexto>/api.py`) | Métodos que usan los demás contextos |
-|-------------------------------|--------------------------------------|
-| `IdentityApi` | `find_user(user_id)` |
-| `ProfilesApi` | `find_intern_by_user_id`, `find_intern_by_id`, `find_company_by_user_id` |
-| `RecruitmentApi` | `find_job_posting`, `find_job_application`, `list_job_postings`, `job_application_ids_for_company` |
-| `InternshipsApi` | `find_internship`, `find_by_job_application_id`, `get_for_user` |
-| `NotificationsApi` | `notify(recipient_user_id, notification_type, message, metadata)` |
+`create_app` registra el contenedor en `app.extensions["container"]` y los controladores lo usan mediante `shared.web.container`. Así ningún contexto importa `bootstrap`: la dependencia va solo de `bootstrap` hacia los contextos, nunca al revés.
+
+| Fachada (`<contexto>/api.py`) | Métodos que usan los demás contextos | DTO inmutable que devuelve |
+|-------------------------------|--------------------------------------|----------------------------|
+| `IdentityApi` | `require_active_user(user_id, role)`, `find_user_summary(user_id)` | `UserSummary` (sin credenciales) |
+| `ProfilesApi` | `find_intern_by_user_id`, `find_intern_by_id`, `find_company_by_user_id` | `InternRef`, `CompanyRef` |
+| `RecruitmentApi` | `find_job_posting`, `find_job_application`, `list_published_job_postings`, `mark_internship_started` | `JobPostingRef`, `JobApplicationRef` |
+| `InternshipsApi` | `find_internship`, `get_for_user` | `InternshipRef` |
+| `NotificationsApi` | `notify(...)` (Open Host disponible; hoy los contextos notifican por eventos) | — |
 
 ## 5.4 Context Map
 
@@ -583,49 +585,74 @@ flowchart LR
     internships["internships<br/>(Internship)"]
     certification["certification<br/>(Certificate)"]
     notifications["notifications<br/>(Notification)"]
-    shared[["shared kernel<br/>db · errors · messages"]]
+    shared[["shared kernel<br/>db · errors · eventos · auth JWT"]]
 
     identity -- "U/D · IdentityApi" --> profiles
     profiles -- "U/D · ProfilesApi" --> recruitment
     profiles -- "U/D · ProfilesApi" --> matching
     profiles -- "U/D · ProfilesApi" --> internships
     profiles -- "U/D · ProfilesApi" --> certification
+    profiles -- "U/D · ProfilesApi" --> notifications
     recruitment -- "U/D · RecruitmentApi" --> matching
     recruitment -- "U/D · RecruitmentApi" --> internships
     recruitment -- "U/D · RecruitmentApi" --> certification
-    internships <-. "partnership · InternshipsApi" .-> recruitment
     internships -- "U/D · InternshipsApi" --> certification
-    recruitment -- "NotificationsApi" --> notifications
-    internships -- "NotificationsApi" --> notifications
-    certification -- "NotificationsApi" --> notifications
-    matching -- "NotificationsApi" --> notifications
+    recruitment -. "eventos" .-> notifications
+    internships -. "eventos" .-> notifications
+    certification -. "eventos" .-> notifications
+    matching -. "eventos" .-> notifications
 ```
+
+Las flechas van del contexto que provee (*upstream*) al que consume (*downstream*). El grafo no tiene ciclos (lo verifica la regla 11 de §5.5).
 
 | Relación | Tipo | Cómo se integran |
 |----------|------|------------------|
-| identity → profiles | Customer/Supplier + Published Language | `profiles` recibe `IdentityApi` (`find_user`) y usa `identity.api.User` (roles y estados) |
-| profiles → recruitment, matching, internships, certification | Customer/Supplier | Reciben `ProfilesApi` por constructor (`find_intern_by_user_id`, `find_company_by_user_id`, …) |
-| recruitment → matching, internships, certification | Customer/Supplier + Published Language | Reciben `RecruitmentApi`; `recruitment.api` publica además `JobPosting` y `JobApplication` |
-| internships ↔ recruitment | Partnership | `recruitment` consulta `InternshipsApi.find_by_job_application_id` para saber si una postulación ya tiene práctica; `internships` lista las prácticas de una empresa con `RecruitmentApi.job_application_ids_for_company` |
-| internships → certification | Customer/Supplier + Published Language | `certification` usa `InternshipsApi` (`find_internship`, `get_for_user`) e `internships.api.Internship` |
-| * → notifications | Subdominio genérico (Open Host Service) | Los contextos llaman a `NotificationsApi.notify(...)` |
-| todos → shared | Shared Kernel | `db`, `TimestampMixin`, `DomainError`/`NotFoundError`/…, mensajes compartidos |
+| identity → profiles | Customer/Supplier + Published Language | `profiles` recibe `IdentityApi`: `require_active_user` aplica la regla de rol y estado dentro de identity, y `UserSummary` no expone credenciales |
+| profiles → recruitment, matching, internships, certification, notifications | Customer/Supplier + Published Language | Reciben `ProfilesApi` por constructor y obtienen `InternRef`/`CompanyRef` |
+| recruitment → matching, internships, certification | Customer/Supplier + Published Language | Reciben `RecruitmentApi` y obtienen `JobPostingRef`/`JobApplicationRef`. `internships` avisa con `mark_internship_started` cuando inicia una práctica, así `recruitment` no depende de `internships` |
+| internships → certification | Customer/Supplier + Anticorruption Layer | `certification` traduce `InternshipRef` a su propio modelo `CertifiableInternship` |
+| recruitment, internships, certification, matching → notifications | Eventos de dominio (Publish/Subscribe) | Publican `CandidateSelected`, `CandidateRejected`, `CandidateReconsidered`, `InternshipEvaluated`, `CertificateIssued`, `SuggestionsCalculated` en el `InMemoryEventBus`; `NotificationEventHandler` se suscribe y resuelve el destinatario con `ProfilesApi` |
+| todos → shared | Shared Kernel | `db`, `TimestampMixin`, errores (`DomainError`, `NotFoundError`, …), eventos de dominio, `auth` (JWT) y `web` (contenedor) |
 
-Todos los contextos comparten una sola base de datos (monolito modular). Las claves foráneas entre tablas de distintos contextos se mantienen, pero ningún contexto importa los modelos ORM de otro ni consulta sus tablas: los datos de otro contexto se piden siempre por su fachada.
+### Propiedad de los datos
+
+Todos los contextos comparten una sola base de datos y una sola cadena de migraciones (`bootstrap/migrations/`), pero **cada tabla tiene un único contexto dueño**: el paquete donde vive su modelo ORM (`<contexto>/infrastructure/models/`). Solo el dueño lee y escribe su tabla. Los demás contextos piden esos datos a su fachada `api.py`, nunca con un JOIN ni importando el modelo.
+
+| Contexto dueño | Tabla | Referencias a otros contextos (solo ID, sin FK) | FK internas |
+|----------------|-------|-------------------------------------------------|-------------|
+| identity | `usuarios` | — | — |
+| profiles | `practicantes` | `usuario_id` → identity | — |
+| profiles | `empresas` | `usuario_id` → identity | — |
+| recruitment | `convocatorias` | `empresa_id` → profiles | — |
+| recruitment | `postulaciones` | `practicante_id` → profiles | `convocatoria_id` → `convocatorias` |
+| matching | `sugerencias` | `practicante_id` → profiles, `convocatoria_id` → recruitment | — |
+| internships | `practicas` | `postulacion_id` → recruitment, `practicante_id` → profiles, `empresa_id` → profiles (copia del dueño de la convocatoria) | — |
+| internships | `entregables` | — | `practica_id` → `practicas` |
+| internships | `evaluaciones` | — | `practica_id` → `practicas` |
+| certification | `certificados` | `practica_id` → internships | — |
+| notifications | `notificaciones` | `usuario_destino_id` → identity | — |
+
+- **Entre contextos** solo se guarda el ID, sin restricción de clave foránea ni `relationship()` del ORM. La integridad la valida la capa de aplicación por medio de la fachada del otro contexto (por ejemplo, `internships` pregunta a `RecruitmentApi` por la postulación antes de iniciar una práctica).
+- **Dentro de un contexto** las FK se mantienen, porque protegen su propio agregado (`postulaciones → convocatorias`, `entregables`/`evaluaciones → practicas`).
+- **Datos copiados a propósito**: `practicas.empresa_id` repite el dueño de la convocatoria para validar permisos sin recorrer otro contexto.
+- **Separación física**: como ninguna tabla depende de otra fuera de su contexto, cada contexto puede pasar a su propia base de datos (o microservicio) moviendo sus tablas y su parte de las migraciones, sin tocar a los demás. SQLite no tiene esquemas, así que hoy la separación es lógica.
 
 ## 5.5 Reglas de dependencia verificadas
 
 `src/test/architecture/test_bounded_contexts.py` analiza cada módulo con `ast` y hace fallar la suite si:
 
 1. un contexto importa otro contexto sin pasar por su `api.py`;
-2. un contexto importa `bootstrap` (salvo `controllers` → `bootstrap.dependencies`);
-3. una capa `domain` depende de `application`, `infrastructure`, `controllers` o de un framework;
+2. un contexto importa `bootstrap` (ni siquiera sus controladores: usan `shared.web.container` y `shared.auth`);
+3. una capa `domain` depende de `application`, `infrastructure`, `controllers`, de un framework o de **otro contexto** (ni siquiera de su `api.py`: cada dominio usa su propio modelo, como `CertifiableInternship`);
 4. `shared` depende de un contexto o de `bootstrap`;
 5. a un contexto le falta alguna de sus 4 capas, reaparece `presentation/` (ahora `controllers/`) o los paquetes por capa técnica (`application/`, `domain/`, `infrastructure/`, `frameworks/`);
 6. un controlador usa un getter del contenedor de otro contexto en vez de su fachada `get_*_api()`. El dueño de cada getter se deduce de las clases que construye en `dependencies.py`;
 7. un servicio armado por el contenedor recibe un repositorio o servicio de otro contexto en vez de una fachada `*Api`;
 8. `client` importa el backend o el backend importa `client`;
 9. `bootstrap/` vuelve a tener `templates/` o `static/`.
+10. un controlador llama a `get_profiles_api()`/`get_notifications_api()` (orquestación fuera del caso de uso), a un `get_*_repository()` o hay un `except Exception: pass`;
+11. los contextos forman un **ciclo** de dependencias (se arma el grafo con los imports y con las fachadas que el contenedor inyecta a cada servicio);
+12. una tabla no tiene un único contexto dueño, una **FK** apunta a una tabla de otro contexto o un **`relationship()`** navega hacia un modelo de otro contexto. El dueño se deduce del paquete del modelo (ver *Propiedad de los datos* en §5.4), así que la regla también cubre tablas nuevas.
 
 ---
 
@@ -917,7 +944,7 @@ from io import BytesIO                                    # stdlib
 import qrcode                                             # terceros
 from flask import Blueprint, jsonify, send_file, session, url_for
 
-from bootstrap.dependencies import container              # composition root
+from shared.web import container                          # contenedor registrado por el composition root
 from shared.http_messages import NOT_AUTHENTICATED, COMPANY_NOT_FOUND  # shared kernel
 ```
 
@@ -1015,7 +1042,7 @@ Los imports se organizan según la dependencia entre capas: framework → domain
 # src/main/recruitment/controllers/job_application_routes.py
 from flask import Blueprint, current_app, jsonify, session   # framework
 
-from bootstrap.dependencies import container                 # composition root (inyecta los servicios)
+from shared.web import container                             # contenedor registrado por el composition root
 from shared.http_messages import NOT_AUTHENTICATED, COMPANY_NOT_FOUND  # shared kernel
 ```
 

@@ -13,14 +13,9 @@ class InternshipRepositoryStub:
     def find_by_id(self, internship_id):
         return self.internship if self.internship.id == internship_id else None
 
-    def find_by_job_application_id(self, job_application_id):
-        if self.internship.job_application_id == job_application_id:
-            return self.internship
-        return None
-
 
 def test_given_internship_when_requested_through_api_then_only_immutable_reference_leaves_context():
-    internship = Internship.start(job_application_id=7, intern_id=3)
+    internship = Internship.start(job_application_id=7, intern_id=3, company_id=5)
     internship.id = 11
     internship.evaluations.append(SimpleNamespace(is_approved=lambda: True))
     api = InternshipsApi(InternshipRepositoryStub(internship), internship_service=None)
@@ -31,6 +26,7 @@ def test_given_internship_when_requested_through_api_then_only_immutable_referen
         id=11,
         job_application_id=7,
         intern_id=3,
+        company_id=5,
         status=Internship.STATUS_IN_PROGRESS,
         has_approved_evaluation=True,
     )

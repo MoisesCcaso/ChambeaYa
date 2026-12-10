@@ -38,4 +38,3 @@ class CandidateDTO(NamedTuple):
 
     job_application: JobApplication
     intern: Optional[object]
-    internship: Optional[object]

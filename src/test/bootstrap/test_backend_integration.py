@@ -37,7 +37,7 @@ class BackendIntegrationTest(unittest.TestCase):
         self.uploads = tempfile.TemporaryDirectory()
         self.app = create_app("testing")
         self.app.config.update(
-            SECRET_KEY="testing-secret",
+            SECRET_KEY="testing-secret-key-of-at-least-32-bytes",
             UPLOAD_FOLDER=self.uploads.name,
         )
         self.app.test_client_class = AuthenticatedTestClient

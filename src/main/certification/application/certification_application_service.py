@@ -1,4 +1,6 @@
+from certification.domain.certifiable_internship import CertifiableInternship
 from certification.domain.certification_domain_service import CertificationDomainService
+from internships.api import InternshipRef
 from certification.messages import (
     CERTIFICATE_NOT_FOUND,
     COMPANY_NOT_FOUND,
@@ -9,9 +11,15 @@ from shared.domain_events import CertificateIssued
 from shared.errors import ConflictError, ForbiddenError, NotFoundError
 
 class CertificationApplicationService:
-    def __init__(self, certificate_repository=None, internships=None,
-                 recruitment=None, profiles=None, event_bus=None,
-                 renderer=None):
+    def __init__(
+        self,
+        certificate_repository,
+        internships,
+        recruitment,
+        profiles,
+        event_bus=None,
+        renderer=None,
+    ):
         self.certificate_repository = certificate_repository
         self.internships = internships
         self.recruitment = recruitment
@@ -20,12 +28,13 @@ class CertificationApplicationService:
         self.renderer = renderer
 
     def issue_certificate(self, user_id, internship_id):
-        self._require_repositories()
         company = self._require_company(user_id)
 
         internship = self.internships.find_internship(internship_id)
         if internship is None:
             raise NotFoundError("Práctica no encontrada")
+        if internship.company_id != company.id:
+            raise ForbiddenError("La práctica no pertenece a una convocatoria de esta empresa")
 
         job_application = self.recruitment.find_job_application(internship.job_application_id)
         if job_application is None:
@@ -34,8 +43,6 @@ class CertificationApplicationService:
         job_posting = self.recruitment.find_job_posting(job_application.job_posting_id)
         if job_posting is None:
             raise NotFoundError(JOB_POSTING_NOT_FOUND)
-        if job_posting.company_id != company.id:
-            raise ForbiddenError("La práctica no pertenece a una convocatoria de esta empresa")
 
         intern = self.profiles.find_intern_by_id(internship.intern_id)
         if intern is None:
@@ -45,8 +52,15 @@ class CertificationApplicationService:
         if existing is not None:
             return existing, False
 
+        # Anticorruption layer: translate the other contexts' DTOs into certification's own model.
         certificate = CertificationDomainService().generate_certificate(
-            internship, intern, job_posting
+            CertifiableInternship(
+                id=internship.id,
+                finished=internship.status == InternshipRef.STATUS_FINISHED,
+                approved=internship.has_approved_evaluation,
+                intern_name=intern.full_name,
+                job_title=job_posting.title,
+            )
         )
         saved = self.certificate_repository.save(certificate)
         if self.event_bus is not None:
@@ -56,8 +70,6 @@ class CertificationApplicationService:
         return saved, True
 
     def verify_certificate(self, qr_code_value):
-        self._require_repositories()
-
         certificate = self.certificate_repository.find_by_code(qr_code_value)
         if certificate is None:
             raise NotFoundError("Certificado no encontrado")
@@ -70,11 +82,9 @@ class CertificationApplicationService:
         return qr_valid and document_valid
 
     def find_by_internship_id(self, internship_id):
-        self._require_repositories()
         return self.certificate_repository.find_by_internship_id(internship_id)
 
     def download_pdf(self, user_id, internship_id):
-        self._require_repositories()
         self._require_renderer()
         self.internships.get_for_user(user_id, internship_id)
 
@@ -87,7 +97,6 @@ class CertificationApplicationService:
         return self.renderer.render_pdf(certificate)
 
     def qr_image(self, qr_code_value, verification_url):
-        self._require_repositories()
         self._require_renderer()
 
         certificate = self.certificate_repository.find_by_code(qr_code_value)
@@ -105,17 +114,5 @@ class CertificationApplicationService:
         if company is None:
             raise ForbiddenError(COMPANY_NOT_FOUND)
         return company
-
-    def _require_repositories(self):
-        if any(
-            repository is None
-            for repository in (
-                self.certificate_repository,
-                self.internships,
-                self.recruitment,
-                self.profiles,
-            )
-        ):
-            raise RuntimeError("CertificationApplicationService requires all of its repositories")
 
 

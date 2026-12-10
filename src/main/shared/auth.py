@@ -4,10 +4,9 @@ from functools import wraps
 import jwt
 from flask import current_app, g, jsonify, request
 
-from identity.messages import NOT_AUTHENTICATED
-
 
 JWT_ALGORITHM = "HS256"
+NOT_AUTHENTICATED = "No autenticado"
 
 
 def _jwt_secret():

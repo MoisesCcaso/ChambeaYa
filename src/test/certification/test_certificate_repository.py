@@ -64,6 +64,7 @@ def internship_id(app_context):
     internship = InternshipModel(
         job_application_id=job_application.id,
         intern_id=intern.id,
+        company_id=company.id,
         status="FINALIZADA",
     )
     db.session.add(internship)

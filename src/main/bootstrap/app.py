@@ -7,6 +7,7 @@ from flask_wtf.csrf import CSRFProtect
 from config import config_by_name
 from bootstrap.cors import register_cors
 from bootstrap.demo import register_demo_commands
+from bootstrap.dependencies import container
 from bootstrap.email_cli import register_email_commands
 from bootstrap.error_handlers import register_error_handlers
 from bootstrap.routes import register_routes
@@ -34,6 +35,7 @@ def create_app(config_name=None):
     os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
 
     db.init_app(app)
+    app.extensions["container"] = container
     CSRFProtect(app)
     migrations_directory = Path(__file__).resolve().parent / "migrations"
     migrate.init_app(app, db, directory=str(migrations_directory))

@@ -14,7 +14,7 @@ from shared.database import db
 class StatelessApiAuthenticationTest(unittest.TestCase):
     def setUp(self):
         self.app = create_app("testing")
-        self.app.config.update(SECRET_KEY="testing-secret", WTF_CSRF_ENABLED=True)
+        self.app.config.update(SECRET_KEY="testing-secret-key-of-at-least-32-bytes", WTF_CSRF_ENABLED=True)
         with self.app.app_context():
             db.create_all()
         self.client = self.app.test_client()

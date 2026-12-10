@@ -1,8 +1,8 @@
 from flask import Blueprint, current_app, g, jsonify, request
 from flask_wtf.csrf import generate_csrf
 
-from bootstrap.auth import auth_required, create_access_token
-from bootstrap.dependencies import container
+from shared.auth import auth_required, create_access_token
+from shared.web import container
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/auth")
 

@@ -26,7 +26,7 @@ def app(tmp_path):
     application = create_app("testing")
     application.config.update(
         TESTING=True,
-        SECRET_KEY="testing-secret",
+        SECRET_KEY="testing-secret-key-of-at-least-32-bytes",
         UPLOAD_FOLDER=str(tmp_path),
     )
 

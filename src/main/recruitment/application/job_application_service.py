@@ -13,20 +13,17 @@ INTERN_PROFILE_NOT_FOUND: Final = "Perfil de practicante no encontrado"
 class JobApplicationService:
     def __init__(
         self,
-        job_application_repository=None,
-        job_posting_repository=None,
-        profiles=None,
-        internships=None,
+        job_application_repository,
+        job_posting_repository,
+        profiles,
         event_bus=None,
     ):
         self.job_application_repository = job_application_repository
         self.job_posting_repository = job_posting_repository
         self.profiles = profiles
-        self.internships = internships
         self.event_bus = event_bus
 
     def apply(self, user_id, job_posting_id):
-        self._require_repositories()
         intern = self.profiles.find_intern_by_user_id(user_id)
         if intern is None:
             raise ForbiddenError(INTERN_PROFILE_NOT_FOUND)
@@ -56,7 +53,6 @@ class JobApplicationService:
         )
 
     def list_for_intern(self, user_id):
-        self._require_repositories()
         intern = self.profiles.find_intern_by_user_id(user_id)
         if intern is None:
             raise ForbiddenError(INTERN_PROFILE_NOT_FOUND)
@@ -71,14 +67,12 @@ class JobApplicationService:
         ]
 
     def list_for_job_posting(self, user_id, job_posting_id):
-        self._require_repositories()
         company = self._require_company(user_id)
         self._require_owned_job_posting(company.id, job_posting_id)
         return [
             CandidateDTO(
                 job_application,
                 self.profiles.find_intern_by_id(job_application.intern_id),
-                self.internships.find_by_job_application_id(job_application.id),
             )
             for job_application in self.job_application_repository.find_by_job_posting_id(
                 job_posting_id
@@ -86,7 +80,6 @@ class JobApplicationService:
         ]
 
     def select_candidate(self, user_id, job_application_id):
-        self._require_repositories()
         company = self._require_company(user_id)
         job_application = self.job_application_repository.find_by_id(job_application_id)
         if job_application is None:
@@ -113,7 +106,7 @@ class JobApplicationService:
                 continue
             if (
                 application.status == JobApplication.STATUS_SELECTED
-                and self.internships.find_by_job_application_id(application.id) is not None
+                and application.internship_started
             ):
                 raise ConflictError(
                     "No se puede cambiar al candidato porque la práctica seleccionada ya inició"
@@ -151,7 +144,6 @@ class JobApplicationService:
             )
 
     def reject_candidate(self, user_id, job_application_id):
-        self._require_repositories()
         company = self._require_company(user_id)
         job_application = self.job_application_repository.find_by_id(job_application_id)
         if job_application is None:
@@ -166,7 +158,6 @@ class JobApplicationService:
         return saved
 
     def cancel(self, user_id, job_application_id):
-        self._require_repositories()
         intern = self.profiles.find_intern_by_user_id(user_id)
         if intern is None:
             raise ForbiddenError(INTERN_PROFILE_NOT_FOUND)
@@ -179,16 +170,11 @@ class JobApplicationService:
         return self.job_application_repository.save(job_application)
 
     def reconsider_candidate(self, user_id, job_application_id):
-        self._require_repositories()
         company = self._require_company(user_id)
         job_application = self.job_application_repository.find_by_id(job_application_id)
         if job_application is None:
             raise NotFoundError(JOB_APPLICATION_NOT_FOUND)
         self._require_owned_job_posting(company.id, job_application.job_posting_id)
-        if self.internships.find_by_job_application_id(job_application.id) is not None:
-            raise ConflictError(
-                "No se puede cambiar la decisión porque la práctica ya fue iniciada"
-            )
         job_application.reconsider()
         saved = self.job_application_repository.save(job_application)
         if self.event_bus is not None:
@@ -210,12 +196,3 @@ class JobApplicationService:
         if job_posting.company_id != company_id:
             raise ForbiddenError("La convocatoria no pertenece a esta empresa")
         return job_posting
-
-    def _require_repositories(self):
-        if (
-            self.job_application_repository is None
-            or self.job_posting_repository is None
-            or self.profiles is None
-            or self.internships is None
-        ):
-            raise RuntimeError("JobApplicationService requires all of its repositories")

@@ -261,6 +261,28 @@ class TestJobApplicationDomain(unittest.TestCase):
                 self.job_application.reconsider()
             self.assertIn("Solo una postulación seleccionada o rechazada puede reconsiderarse", str(ctx.exception))
 
+    def test_mark_internship_started_requires_a_selected_application(self):
+        self.assertFalse(self.job_application.internship_started)
+        for status in [JobApplication.STATUS_PENDING, JobApplication.STATUS_REJECTED, JobApplication.STATUS_CANCELLED]:
+            self.job_application.status = status
+            with self.assertRaises(ValueError) as ctx:
+                self.job_application.mark_internship_started()
+            self.assertIn("debe estar seleccionada", str(ctx.exception))
+
+        self.job_application.status = JobApplication.STATUS_SELECTED
+        result = self.job_application.mark_internship_started()
+        self.assertIs(result, self.job_application)
+        self.assertTrue(self.job_application.internship_started)
+
+    def test_started_internship_locks_reconsider_and_reject_selected(self):
+        self.job_application.status = JobApplication.STATUS_SELECTED
+        self.job_application.mark_internship_started()
+        for action in (self.job_application.reconsider, self.job_application.reject_selected):
+            with self.assertRaises(ValueError) as ctx:
+                action()
+            self.assertIn("la práctica ya fue iniciada", str(ctx.exception))
+        self.assertEqual(self.job_application.status, JobApplication.STATUS_SELECTED)
+
     def test_invalid_transitions_from_non_pending_raise(self):
         non_pending_statuses = [
             JobApplication.STATUS_SELECTED,

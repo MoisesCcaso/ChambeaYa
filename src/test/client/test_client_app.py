@@ -78,9 +78,11 @@ def test_app_script_keeps_its_actions_and_uses_api_links(client):
         "contexts/internships.js",
         "contexts/certification.js",
     ]
-    script = b"\n".join(
-        client.get(f"/static/js/{asset}").data for asset in assets
-    )
+    chunks = []
+    for asset in assets:
+        with client.get(f"/static/js/{asset}") as response:  # closes the static file
+            chunks.append(response.data)
+    script = b"\n".join(chunks)
     for action in (
         b"data-delete-opening", b"data-duplicate-opening", b"data-reopen-opening",
         b"data-cancel-application", b"data-reconsider-candidate",
@@ -109,14 +111,14 @@ def test_common_script_calls_the_api_with_a_bearer_token():
 
 
 def test_csrf_protection_is_enabled_in_the_client():
-    app = create_app({"TESTING": True, "SECRET_KEY": "testing-secret"})
+    app = create_app({"TESTING": True, "SECRET_KEY": "testing-secret-key-of-at-least-32-bytes"})
 
     assert "csrf" in app.extensions
     assert app.test_client().post("/ingresar").status_code == 405
 
 
 def test_unsafe_request_to_a_client_route_without_token_is_rejected():
-    app = create_app({"TESTING": True, "SECRET_KEY": "testing-secret"})
+    app = create_app({"TESTING": True, "SECRET_KEY": "testing-secret-key-of-at-least-32-bytes"})
     app.add_url_rule("/escritura-de-prueba", "write_probe", lambda: "ok", methods=["POST"])
 
     response = app.test_client().post("/escritura-de-prueba")
