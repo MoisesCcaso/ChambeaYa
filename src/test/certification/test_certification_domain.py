@@ -6,71 +6,59 @@ Code under test:
 """
 import hashlib
 import unittest
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from certification.domain.pdf_file import PdfFile
 from certification.domain.certification_domain_service import CertificationDomainService
 from certification.domain.certificate import Certificate
 from certification.domain.qr_code import QrCode
-from internships.api import InternshipRef
+from certification.domain.certifiable_internship import CertifiableInternship
 
 UUID4_PATH = "certification.domain.qr_code.uuid4"
 
 
-def _internship(status=InternshipRef.STATUS_FINISHED, scores=(80,), internship_id=7):
-    return InternshipRef(
+def _internship(finished=True, approved=True, internship_id=7):
+    return CertifiableInternship(
         id=internship_id,
-        job_application_id=1,
-        intern_id=2,
-        status=status,
-        has_approved_evaluation=any(score >= 60 for score in scores),
+        finished=finished,
+        approved=approved,
+        intern_name="Ana Quispe",
+        job_title="Practicas de Backend",
     )
-
-
-def _certificate_data():
-    intern = SimpleNamespace(first_names="Ana", last_names="Quispe")
-    job_posting = SimpleNamespace(title="Practicas de Backend")
-    return intern, job_posting
 
 
 class TestCertificationDomainService(unittest.TestCase):
     def setUp(self):
         self.service = CertificationDomainService()
-        self.intern, self.job_posting = _certificate_data()
 
-    def test_generates_certificate_for_finished_and_passed_internship(self):
+    def test_bdd_generates_certificate_for_finished_and_approved_internship(self):
+        # Dado una práctica finalizada y con evaluación aprobada
         internship = _internship()
-        certificate = self.service.generate_certificate(
-            internship, self.intern, self.job_posting
-        )
+
+        # Cuando se genera el certificado
+        certificate = self.service.generate_certificate(internship)
+
+        # Entonces queda ligado a la práctica, con QR y un documento con el nombre y el puesto
         self.assertEqual(7, certificate.internship_id)
         self.assertIsNotNone(certificate.qr_code)
-        self.assertIsNotNone(certificate.document)
         self.assertIn("Ana Quispe", certificate.document.content)
         self.assertIn("Practicas de Backend", certificate.document.content)
 
-    def test_rejects_internship_in_progress(self):
-        internship = _internship(status="EN_CURSO")
-        with self.assertRaises(ValueError):
-            self.service.generate_certificate(internship, self.intern, self.job_posting)
+    def test_bdd_rejects_internship_in_progress(self):
+        # Dado una práctica que aún no finaliza
+        internship = _internship(finished=False)
 
-    def test_rejects_finished_internship_without_passed_evaluation(self):
-        internship = _internship(scores=(59.99,))
-        with self.assertRaises(ValueError):
-            self.service.generate_certificate(internship, self.intern, self.job_posting)
+        # Cuando se intenta certificar, Entonces se rechaza
+        with self.assertRaisesRegex(ValueError, "finalizada"):
+            self.service.generate_certificate(internship)
 
-    def test_rejects_finished_internship_without_evaluations(self):
-        internship = _internship(scores=())
-        with self.assertRaises(ValueError):
-            self.service.generate_certificate(internship, self.intern, self.job_posting)
+    def test_bdd_rejects_finished_internship_without_approved_evaluation(self):
+        # Dado una práctica finalizada sin evaluación aprobada
+        internship = _internship(approved=False)
 
-    def test_accepts_if_at_least_one_evaluation_passes(self):
-        internship = _internship(scores=(30, 60))
-        certificate = self.service.generate_certificate(
-            internship, self.intern, self.job_posting
-        )
-        self.assertIsNotNone(certificate)
+        # Cuando se intenta certificar, Entonces se rechaza
+        with self.assertRaisesRegex(ValueError, "evaluación aprobada"):
+            self.service.generate_certificate(internship)
 
 
 class TestQrCode(unittest.TestCase):

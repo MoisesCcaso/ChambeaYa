@@ -1,4 +1,6 @@
+from certification.domain.certifiable_internship import CertifiableInternship
 from certification.domain.certification_domain_service import CertificationDomainService
+from internships.api import InternshipRef
 from certification.messages import (
     CERTIFICATE_NOT_FOUND,
     COMPANY_NOT_FOUND,
@@ -31,6 +33,8 @@ class CertificationApplicationService:
         internship = self.internships.find_internship(internship_id)
         if internship is None:
             raise NotFoundError("Práctica no encontrada")
+        if internship.company_id != company.id:
+            raise ForbiddenError("La práctica no pertenece a una convocatoria de esta empresa")
 
         job_application = self.recruitment.find_job_application(internship.job_application_id)
         if job_application is None:
@@ -39,8 +43,6 @@ class CertificationApplicationService:
         job_posting = self.recruitment.find_job_posting(job_application.job_posting_id)
         if job_posting is None:
             raise NotFoundError(JOB_POSTING_NOT_FOUND)
-        if job_posting.company_id != company.id:
-            raise ForbiddenError("La práctica no pertenece a una convocatoria de esta empresa")
 
         intern = self.profiles.find_intern_by_id(internship.intern_id)
         if intern is None:
@@ -50,8 +52,15 @@ class CertificationApplicationService:
         if existing is not None:
             return existing, False
 
+        # Anticorruption layer: translate the other contexts' DTOs into certification's own model.
         certificate = CertificationDomainService().generate_certificate(
-            internship, intern, job_posting
+            CertifiableInternship(
+                id=internship.id,
+                finished=internship.status == InternshipRef.STATUS_FINISHED,
+                approved=internship.has_approved_evaluation,
+                intern_name=intern.full_name,
+                job_title=job_posting.title,
+            )
         )
         saved = self.certificate_repository.save(certificate)
         if self.event_bus is not None:
