@@ -29,6 +29,18 @@
           "}"
         ]
       }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const maxMs = Number(pm.environment.get('max_response_ms') || 2000);",
+          "pm.test(`Tiempo de respuesta menor a ${maxMs} ms`, function () {",
+          "    pm.expect(pm.response.responseTime).to.be.below(maxMs);",
+          "});"
+        ]
+      }
     }
   ],
   "variable": [
