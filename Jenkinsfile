@@ -105,6 +105,22 @@ pipeline {
         }
       }
     }
+    stage('Pruebas de API (Postman/Newman)') {
+      // escenarios BDD de postman/ contra la API de staging; mismo UID que jenkins para poder limpiar reports/
+      steps {
+        sh '''
+          mkdir -p reports
+          rm -f reports/newman.xml
+          docker run --rm --network host --user "$(id -u):$(id -g)" \\
+            -v "$WORKSPACE:/etc/newman" postman/newman:6-alpine \\
+            run postman/ChambeaYa.postman_collection.json \\
+            -e postman/ChambeaYa.postman_environment.json \\
+            --env-var base_url="http://127.0.0.1:$STAGING_PORT" \\
+            --reporters cli,junit --reporter-junit-export reports/newman.xml
+        '''
+      }
+      post { always { junit allowEmptyResults: true, testResults: 'reports/newman.xml' } }
+    }
     stage('OWASP ZAP Client y API Scan') {
       steps {
         sh '''

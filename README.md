@@ -2109,8 +2109,9 @@ El pipeline está definido en el `Jenkinsfile` de la raíz del proyecto. Jenkins
 | 5 | Staging efímero | Despliega el wheel con una base de datos nueva. La API utiliza `127.0.0.1:5002` y el cliente `127.0.0.1:5003`. | Se detiene |
 | 6 | Pruebas de rendimiento (JMeter) | Ejecuta el plan JMeter en modo no gráfico contra la API de staging. Archiva los resultados JTL y el reporte HTML. Falla si no hay muestras o alguna falla. | Se detiene |
 | 7 | Pruebas funcionales (Selenium) | Ejecuta Selenium contra el cliente de staging (`CHAMBEAYA_BASE_URL`) y utiliza la API (`CHAMBEAYA_API_URL`) para preparar los datos de prueba. | Se detiene |
-| 8 | OWASP ZAP Client y API Scan | Ejecuta Baseline sobre el cliente y API Scan sobre las operaciones de la API. Archiva reportes HTML y JSON. Solo las alertas High bloquean el pipeline. | Se detiene y no despliega |
-| 9 | Despliegue | Instala el mismo wheel en `$JENKINS_HOME/chambeaya`, con la API en `127.0.0.1:5000` y el cliente en `127.0.0.1:5001`. Si la nueva versión no responde, restaura la anterior. | Rollback automático |
+| 8 | Pruebas de API (Postman/Newman) | Ejecuta con Newman (imagen Docker `postman/newman`) la colección BDD de `postman/` contra la API de staging y publica el reporte JUnit con los 42 escenarios. | Se detiene |
+| 9 | OWASP ZAP Client y API Scan | Ejecuta Baseline sobre el cliente y API Scan sobre las operaciones de la API. Archiva reportes HTML y JSON. Solo las alertas High bloquean el pipeline. | Se detiene y no despliega |
+| 10 | Despliegue | Instala el mismo wheel en `$JENKINS_HOME/chambeaya`, con la API en `127.0.0.1:5000` y el cliente en `127.0.0.1:5001`. Si la nueva versión no responde, restaura la anterior. | Rollback automático |
 
 ## Pruebas de rendimiento (JMeter)
 
