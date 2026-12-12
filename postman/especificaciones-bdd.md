@@ -10,6 +10,17 @@ Los escenarios se ejecutan en orden y comparten variables (`token_empresa`, `job
 2. En Postman: **Import** → `postman/ChambeaYa.postman_collection.json` y `postman/ChambeaYa.postman_environment.json`; seleccionar el entorno *ChambeaYa local*.
 3. **Run collection** (Collection Runner) para ejecutar todos los escenarios en orden.
 4. Por consola: `npx newman run postman/ChambeaYa.postman_collection.json -e postman/ChambeaYa.postman_environment.json`.
+5. Con Docker (mismo comando usado en Jenkins CI):
+
+```bash
+docker run --rm --network host --user "$(id -u):$(id -g)" -v "$PWD:/etc/newman" \
+  postman/newman:6-alpine run postman/ChambeaYa.postman_collection.json \
+  -e postman/ChambeaYa.postman_environment.json \
+  --env-var "base_url=http://127.0.0.1:5000" \
+  --reporters cli,junit --reporter-junit-export reports/newman.xml
+```
+
+Además de los pasos **Entonces** de cada escenario, la colección incluye un script `test` global que valida en los 42 requests que `pm.response.responseTime` sea menor a `max_response_ms` (por defecto `2000` ms en `ChambeaYa.postman_environment.json`).
 
 | Característica | Escenarios | Endpoints |
 |---|---|---|
