@@ -62,7 +62,8 @@ Abre el cliente en `http://127.0.0.1:5001`; la API REST queda en `http://127.0.0
     - [6.5.7 Arquitectura en Capas](#657-arquitectura-en-capas)
 - [7. Gestión del Proyecto](#7-gestión-del-proyecto)
   - [7.1 Tablero Trello](#71-tablero-trello)
-  - [7.2 Distribución de responsabilidades](#72-distribución-de-responsabilidades)
+  - [7.2 Tablero GitHub Project (Kanban/Scrum)](#72-tablero-github-project-kanbanscrum)
+  - [7.3 Distribución de responsabilidades](#73-distribución-de-responsabilidades)
 - [8. Tecnologías](#8-tecnologías)
 - [9. Ejecución local](#9-ejecución-local)
   - [9.1 Instalación y arranque](#91-instalación-y-arranque)
@@ -748,7 +749,7 @@ def handle_domain_error(error):
 
 ### 6.1.3 Persistent-Tables (Tablas Persistentes)
 
-Cada modelo ORM hereda de `db.Model` y mapea directamente a una tabla SQL. Las columnas usan tipos explícitos, claves foráneas, unicidad y defaults. Los campos no escalares (listas) se serializan como JSON text.
+Cada modelo ORM hereda de `db.Model` y mapea directamente a una tabla SQL. Las columnas usan tipos explícitos, índices en referencias entre contextos, unicidad y defaults. Los campos no escalares (listas) se serializan como JSON text mediante `JsonList`.
 
 ```python
 # src/main/profiles/infrastructure/models/intern_model.py
@@ -756,17 +757,15 @@ class InternModel(TimestampMixin, db.Model):
     __tablename__ = "practicantes"
 
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column("usuario_id", db.Integer, db.ForeignKey("usuarios.id"), unique=True, nullable=False)
+    user_id = db.Column("usuario_id", db.Integer, unique=True, nullable=False, index=True)
     first_names = db.Column("nombres", db.String(120), nullable=True)
     last_names = db.Column("apellidos", db.String(120), nullable=True)
     dni = db.Column(db.String(20), unique=True, nullable=True)
     university_id_card = db.Column("carnet_universitario", db.String(40), unique=True, nullable=True)
-    skills = db.Column("habilidades", db.Text, nullable=True)
-    education = db.Column("formacion_educativa", db.Text, nullable=True)
+    skills = db.Column("habilidades", JsonList(), nullable=True)
+    education = db.Column("formacion_educativa", JsonList(), nullable=True)
     reputation_score = db.Column("score_reputacion", db.Float, nullable=False, default=0.0)
     identity_verified = db.Column("identidad_verificada", db.Boolean, nullable=False, default=False)
-
-    user = db.relationship("UserModel", back_populates="intern")
 ```
 
 ### 6.1.4 Trinity (Tres Capas)
@@ -776,9 +775,10 @@ Cada petición cruza tres capas estrictas. **Route** (framework) construye depen
 ```python
 # src/main/matching/controllers/matching_routes.py — Route
 @matching_bp.get("/sugerencias")
+@auth_required
 def suggest_job_postings():
     """GET /matching/sugerencias — Suggested job postings for the intern."""
-    user_id = session.get("usuario_id")
+    user_id = g.usuario_id
 
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
@@ -793,22 +793,19 @@ def build_matching_service():
 # src/main/matching/application/matching_application_service.py — Application Service
 class MatchingApplicationService:
     def suggest_job_postings(self, user_id, threshold=50.0):
-        self._require_repositories()
-
         intern = self.profiles.find_intern_by_user_id(user_id)  # ProfilesApi
         if intern is None:
             raise ForbiddenError("Practicante no encontrado")
 
-        job_postings = self.recruitment.list_job_postings()  # RecruitmentApi
+        job_postings = self.recruitment.list_published_job_postings()  # RecruitmentApi
         return self.matching_domain_service.filter_job_postings(intern, job_postings, threshold)
 
 # src/main/matching/domain/matching_domain_service.py — Domain Service
 class MatchingDomainService:
     def filter_job_postings(self, intern, job_postings, threshold=50.0):
+        """Scores the given job postings; publication is filtered upstream, in SQL."""
         results = []
         for job_posting in job_postings:
-            if job_posting.status != JobPosting.STATUS_PUBLISHED:
-                continue
             suggestion = self.calculate_match(intern, job_posting)
             if suggestion is not None and suggestion.is_compatible(threshold):
                 results.append(suggestion)
@@ -823,19 +820,18 @@ La API usa URLs semánticas con sustantivos en plural, verbos HTTP según su pro
 ```python
 # src/main/internships/controllers/internship_routes.py
 @internship_bp.post("")
+@auth_required
 def start_internship():
     user_id = get_authenticated_user_id()
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
-    company = get_authenticated_company()
-    if company is None:
-        return jsonify({"error": COMPANY_NOT_FOUND}), 403
 
     job_application_id = (request.get_json(silent=True) or {}).get("postulacion_id")
-    internship = build_internship_service().start_internship(company.id, job_application_id)
+    internship = build_internship_service().start_internship(user_id, job_application_id)
     return jsonify(serialize_internship(internship)), 201
 
 @internship_bp.get("/<int:internship_id>")
+@auth_required
 def get_internship(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
@@ -844,30 +840,25 @@ def get_internship(internship_id):
     return jsonify(serialize_internship(internship)), 200
 
 @internship_bp.post("/<int:internship_id>/evaluar")
+@auth_required
 def register_evaluation(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
 
-    company = get_authenticated_company()
-    if company is None:
-        return jsonify({"error": COMPANY_NOT_FOUND}), 403
-
     payload = request.get_json(silent=True) or {}
-    internship = build_internship_service().evaluate(company.id, internship_id, payload.get("puntaje"))
+    internship = build_internship_service().evaluate(user_id, internship_id, payload.get("puntaje"))
     data = serialize_internship(internship)
     return jsonify(data), 201
 
 @internship_bp.post("/<int:internship_id>/finalizar")
+@auth_required
 def finish_internship(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
-    company = get_authenticated_company()
-    if company is None:
-        return jsonify({"error": COMPANY_NOT_FOUND}), 403
 
-    data = serialize_internship(build_internship_service().finish(company.id, internship_id))
+    data = serialize_internship(build_internship_service().finish(user_id, internship_id))
     return jsonify(data), 200
 ```
 
@@ -980,18 +971,14 @@ Cada función hace una sola cosa. `issue_certificado()` de la ruta solo atiende 
 ```python
 # src/main/certification/controllers/certificate_routes.py
 @certificate_bp.post("/<int:internship_id>/emitir")
+@auth_required
 def issue_certificate_route(internship_id):
     user_id = get_authenticated_user_id()
     if user_id is None:
         return jsonify({"error": NOT_AUTHENTICATED}), 401
 
-    profiles = container.get_profiles_api()
-    company = profiles.find_company_by_user_id(user_id)
-    if company is None:
-        return jsonify({"error": COMPANY_NOT_FOUND}), 403
-
     certificate, created = build_certification_service().issue_certificate(
-        company.id, internship_id
+        user_id, internship_id
     )
 
     return jsonify(serialize_certificate(certificate)), 201 if created else 200
@@ -1592,7 +1579,15 @@ El seguimiento del proyecto se realizó mediante un tablero basado en la metodol
 
 <img width="1856" height="818" alt="TableroTrello-ChambeaYa" src="https://github.com/user-attachments/assets/0502f27f-b8a4-43d3-8807-3707745d04c8" />
 
-## 7.2 Distribución de responsabilidades
+## 7.2 Tablero GitHub Project (Kanban/Scrum)
+
+La planificación y seguimiento evolutivo del proyecto final (nuevos requisitos, mejoras de arquitectura y correcciones) se gestionan mediante **GitHub Project** e **Issues** vinculados al repositorio:
+
+- **Flujo de columnas:** `TO-DO` → `CURRENT` → `ITERATION` → `IN PROGRESS` → `FIX VALIDATION` → `DONE`.
+- **Etiquetas de cambio:** *Nuevos Requisitos* (historias/tareas técnicas), *Mejoras* (refactorizaciones / smells de SonarQube) y *Correcciones* (bugs, vulnerabilidades o defectos).
+- **Trazabilidad:** `GitHub Project → Issue (con checklist) → Rama feature/fix/ci desde development → Commits (Ref #id / Fix #id) → Pull Request → GitHub Release`.
+
+## 7.3 Distribución de responsabilidades
 
 | Integrante | Rango asignado | Módulo |
 |------------|----------------|--------|
@@ -1611,13 +1606,13 @@ El seguimiento del proyecto se realizó mediante un tablero basado en la metodol
 | Área | Herramientas |
 |------|--------------|
 | Lenguaje | Python 3.12 o superior |
-| Web | API REST con Flask 3 y Flask-WTF (CSRF), CORS propio; cliente aparte con Flask, plantillas Jinja, CSS y JavaScript nativo |
+| Web y API | API REST con Flask 3, PyJWT (`HS256`), Flask-WTF (CSRF), CORS propio y Flask-Swagger-UI (OpenAPI 3.0.3); cliente web independiente con Flask, plantillas Jinja2, CSS y JavaScript nativo |
 | Persistencia | SQLAlchemy, Flask-SQLAlchemy, Alembic, Flask-Migrate, SQLite |
 | Documentos | ReportLab (PDF) y QRCode |
 | Dependencias y build | Poetry 2.4.3 |
-| Pruebas | pytest, pytest-cov, pytest-html, Selenium WebDriver |
-| Calidad | Ruff, SonarQube |
-| CI/CD | Jenkins |
+| Pruebas | pytest, pytest-cov, pytest-html, Selenium WebDriver, Postman / Newman, Apache JMeter |
+| Calidad y seguridad | Ruff, SonarQube, OWASP ZAP |
+| Contenedores y CI/CD | Docker, Docker Compose, Jenkins |
 
 ---
 
@@ -1810,10 +1805,28 @@ Las vistas consumen los endpoints de la [API REST](#11-api-rest) por HTTP: `comm
 
 El backend expone una API REST en JSON (Flask, puerto 5000). Todos los endpoints, incluidos los errores, responden JSON y comparten las mismas convenciones de autenticación, CSRF y errores. Por eso la API se puede probar de punta a punta con `curl`, Postman o cualquier cliente HTTP. El navegador la usa desde el cliente (`:5001`) gracias a CORS: solo los orígenes de `CLIENT_ORIGINS` reciben `Access-Control-Allow-Origin` y `Allow-Credentials`, y el preflight `OPTIONS` responde 200.
 
+### Contrato OpenAPI 3.0.3 y Swagger UI
+
+La API publica su especificación formal en formato **OpenAPI 3.0.3** desde [`src/main/bootstrap/openapi.py`](src/main/bootstrap/openapi.py), validada automáticamente contra el mapa real de rutas de Flask (`src/test/bootstrap/test_openapi.py`):
+
+- **Especificación JSON:** `GET /openapi.json` (49 rutas, 56 operaciones y 40 esquemas de datos; consumida también por OWASP ZAP API Scan en Jenkins).
+- **Documentación interactiva (Swagger UI):** `GET /docs/` (soporta autenticación con **Bearer JWT** y token **CSRF** `X-CSRFToken`).
+
+| Módulo / Tag | Propósito | Modelos / Esquemas clave | Operaciones principales |
+|---|---|---|---|
+| `Identidad` (`/auth`) | Registro, activación, login JWT y recuperación | `User`, `AuthenticatedUser`, `RegisterRequest`, `LoginRequest`, `ResetPasswordRequest`, `CsrfToken` | `GET /auth/csrf-token`, `POST /auth/register`, `POST /auth/activate`, `POST /auth/login`, `GET /auth/me`, `POST /auth/recover-password`, `POST /auth/reset-password` |
+| `Profiles` (`/perfil`) | Perfiles de practicante y empresa, identidad y reputación | `InternProfile`, `InternProfileInput`, `CompanyProfile`, `CompanyProfileInput`, `SkillRequest`, `EducationRequest`, `IdentityRequest`, `Reputation` | `GET /perfil/me`, `PUT /perfil/me`, `PUT /perfil/me/empresa`, `POST /perfil/me/habilidades`, `POST /perfil/me/formacion`, `POST /perfil/me/identidad`, `GET /perfil/me/reputacion` |
+| `Recruitment` (`/convocatorias`, `/postulaciones`) | Ciclo de convocatorias (State) y postulaciones | `JobPosting`, `JobPostingInput`, `JobPostingUpdateRequest`, `JobApplication`, `MyJobApplication`, `CandidateApplication` | CRUD `/convocatorias`, `/publicar`, `/cerrar`, `/reabrir`, `/duplicar`, `POST /postulaciones/convocatorias/<id>`, `/seleccionar`, `/rechazar`, `/reconsiderar`, `/cancelar` |
+| `Matching` (`/matching`) | Recomendaciones por compatibilidad de habilidades | `Match` | `GET /matching/sugerencias`, `POST /matching/calcular` |
+| `Internships` (`/practicas`) | Seguimiento de práctica, entregables y evaluaciones | `Internship`, `Deliverable`, `Evaluation`, `InternshipStartRequest`, `EvaluationRequest`, `DeliverableRequest` | `POST /practicas`, `GET /practicas`, `POST /practicas/<id>/entregables`, `POST /practicas/<id>/evaluar`, `POST /practicas/<id>/finalizar` |
+| `Certificación` (`/certificados`) | Emisión idempotente de certificados PDF/QR y verificación | `Certificate`, `CertificateVerification` | `POST /certificados/<id>/emitir`, `GET /certificados/verificar/<codigo>`, `GET /certificados/practica/<id>/pdf`, `GET /certificados/<codigo>/qr` |
+| `Notifications` (`/notificaciones`) | Bandeja de avisos internos por eventos de dominio | `Notification`, `UnreadCount`, `MessageResponse` | `GET /notificaciones`, `GET /notificaciones/no-leidas`, `PUT /notificaciones/<id>/leer`, `PUT /notificaciones/leer-todas` |
+| `System` (`/health`) | Sonda de salud y esquema transversal de errores | `Health`, `Error` | `GET /health` |
+
 ### Cómo probar la API
 
-1. **Sesión por cookie.** `POST /auth/login` devuelve una cookie de sesión que el cliente debe reenviar en las siguientes peticiones; con `curl` usa `-c cookies.txt -b cookies.txt`.
-2. **Token CSRF en escrituras.** Todo `POST`, `PUT` y `DELETE` exige la cabecera `X-CSRFToken`. El token se obtiene con `GET /auth/csrf-token` (respuesta `{"csrf_token": "..."}`) usando la misma cookie. Después de iniciar o cerrar sesión hay que pedir un token nuevo, porque la sesión se reinicia.
+1. **Autenticación con Bearer JWT (`HS256`).** `POST /auth/login` devuelve un `access_token` JWT que debe enviarse en la cabecera `Authorization: Bearer $TOKEN` en todos los endpoints protegidos (`@auth_required`).
+2. **Token CSRF en escrituras.** Todo `POST`, `PUT`, `PATCH` y `DELETE` exige la cabecera `X-CSRFToken` junto a la cookie de sesión CSRF (`-c cookies.txt -b cookies.txt`). El token se obtiene con `GET /auth/csrf-token` (respuesta `{"csrf_token": "..."}`).
 3. **Cuerpo JSON** con `Content-Type: application/json`, salvo la subida de entregables (`multipart/form-data`, campo `archivo`).
 4. **Datos de prueba:** `scripts/demo_reset.sh` (o `demo.ps1`) levanta la app con cuentas demo (`practicante@demo.local` y `empresa@demo.local`, contraseña `DEMO_PASSWORD`). En ese modo, registro y recuperación devuelven los tokens (`activation_token`, `password_reset_token`) en la respuesta.
 
@@ -1821,9 +1834,10 @@ El backend expone una API REST en JSON (Flask, puerto 5000). Todos los endpoints
 BASE=http://127.0.0.1:5000
 csrf() { curl -s -b cookies.txt -c cookies.txt "$BASE/auth/csrf-token" | python3 -c "import sys, json; print(json.load(sys.stdin)['csrf_token'])"; }
 
-curl -X POST "$BASE/auth/login" -b cookies.txt -c cookies.txt \
+TOKEN=$(curl -s -X POST "$BASE/auth/login" -b cookies.txt -c cookies.txt \
   -H "Content-Type: application/json" -H "X-CSRFToken: $(csrf)" \
-  -d '{"email":"empresa@demo.local","password":"Demo1234"}'
+  -d '{"email":"empresa@demo.local","password":"Demo1234"}' \
+  | python3 -c "import sys, json; print(json.load(sys.stdin)['access_token'])")
 ```
 
 ### Formato de errores y códigos de estado
@@ -1888,14 +1902,15 @@ curl -X POST "$BASE/auth/resend-activation" \
   -H "Content-Type: application/json" -H "X-CSRFToken: $(csrf)" \
   -d '{"email":"practicante@example.com"}'
 
-# Inicio de sesión (guarda la cookie)
-curl -X POST "$BASE/auth/login" \
+# Inicio de sesión (obtiene access_token JWT)
+TOKEN=$(curl -s -X POST "$BASE/auth/login" \
   -b cookies.txt -c cookies.txt \
   -H "Content-Type: application/json" -H "X-CSRFToken: $(csrf)" \
-  -d '{"email":"practicante@example.com","password":"Secret123"}'
+  -d '{"email":"practicante@example.com","password":"Secret123"}' \
+  | python3 -c "import sys, json; print(json.load(sys.stdin)['access_token'])")
 
 # Usuario autenticado
-curl -b cookies.txt "$BASE/auth/me"
+curl -H "Authorization: Bearer $TOKEN" "$BASE/auth/me"
 
 # Cierre de sesión
 curl -X POST "$BASE/auth/logout" -b cookies.txt -c cookies.txt -H "X-CSRFToken: $(csrf)"
@@ -1927,34 +1942,34 @@ curl -X POST "$BASE/auth/reset-password" \
 
 ```bash
 # Perfil del usuario autenticado
-curl -b cookies.txt "$BASE/perfil/me"
+curl -H "Authorization: Bearer $TOKEN" "$BASE/perfil/me"
 
 # Crear o actualizar perfil de practicante
 curl -X PUT "$BASE/perfil/me" \
   -b cookies.txt -c cookies.txt \
-  -H "Content-Type: application/json" -H "X-CSRFToken: $(csrf)" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -H "X-CSRFToken: $(csrf)" \
   -d '{"nombres":"Diego","apellidos":"Perez","habilidades":["Python"],"formacion_educativa":["Ingenieria de Sistemas"]}'
 
 # Agregar habilidad
 curl -X POST "$BASE/perfil/me/habilidades" \
   -b cookies.txt -c cookies.txt \
-  -H "Content-Type: application/json" -H "X-CSRFToken: $(csrf)" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -H "X-CSRFToken: $(csrf)" \
   -d '{"habilidad":"Flask"}'
 
 # Agregar formación educativa
 curl -X POST "$BASE/perfil/me/formacion" \
   -b cookies.txt -c cookies.txt \
-  -H "Content-Type: application/json" -H "X-CSRFToken: $(csrf)" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -H "X-CSRFToken: $(csrf)" \
   -d '{"formacion":"UNSA"}'
 
 # Registrar y verificar identidad
 curl -X POST "$BASE/perfil/me/identidad" \
   -b cookies.txt -c cookies.txt \
-  -H "Content-Type: application/json" -H "X-CSRFToken: $(csrf)" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -H "X-CSRFToken: $(csrf)" \
   -d '{"dni":"12345678","carnet_universitario":"20260001"}'
 
 # Consultar score de reputación
-curl -b cookies.txt "$BASE/perfil/me/reputacion"
+curl -H "Authorization: Bearer $TOKEN" "$BASE/perfil/me/reputacion"
 ```
 
 ### Convocatorias y matching
@@ -2011,7 +2026,7 @@ Para finalizar se exige al menos un entregable y una evaluación aprobada (punta
 ```bash
 # Subir un entregable (en PowerShell usa curl.exe y ` para continuar la línea)
 curl -X POST "$BASE/practicas/1/entregables" \
-  -b cookies.txt -H "X-CSRFToken: $(csrf)" \
+  -b cookies.txt -H "Authorization: Bearer $TOKEN" -H "X-CSRFToken: $(csrf)" \
   -F "archivo=@informe.pdf"
 ```
 
@@ -2068,6 +2083,7 @@ La suite está en `src/test/` y se divide por bounded context:
 | `architecture/` | Reglas de dependencia entre contextos y capas | No |
 | `bootstrap/` | Integración: app, contenedor, manejo de errores, plantillas y flujos HTTP completos con SQLite en memoria | No |
 | `functional/` | Funcionales de caja negra con Selenium | Sí, en modo demo |
+| `postman/` | Pruebas automatizadas de API estilo BDD con Postman / Newman | Sí, en modo demo |
 
 pytest descubre tanto las clases `unittest.TestCase` como las pruebas pytest. Los comandos funcionan igual en PowerShell, Linux y macOS.
 
@@ -2092,13 +2108,29 @@ poetry run pytest src/test/functional
 
 La guía completa de las funcionales (Page Objects, reportes HTML, casos de prueba y cómo usar otra URL) está en [`src/test/functional/README.md`](src/test/functional/README.md).
 
+**Pruebas de API (Postman / Newman + BDD).** La colección [`postman/ChambeaYa.postman_collection.json`](postman/ChambeaYa.postman_collection.json) y su especificación [`postman/especificaciones-bdd.md`](postman/especificaciones-bdd.md) recorren 42 escenarios de extremo a extremo validando códigos HTTP, valores de negocio y tiempos de respuesta (`max_response_ms`, por defecto `2000` ms). Con la demo levantada en `:5000`:
+
+```sh
+npx newman run postman/ChambeaYa.postman_collection.json -e postman/ChambeaYa.postman_environment.json
+```
+
+O usando la misma imagen Docker empleada en Jenkins CI:
+
+```sh
+docker run --rm --network host --user "$(id -u):$(id -g)" -v "$PWD:/etc/newman" \
+  postman/newman:6-alpine run postman/ChambeaYa.postman_collection.json \
+  -e postman/ChambeaYa.postman_environment.json \
+  --env-var "base_url=http://127.0.0.1:5000" \
+  --reporters cli,junit --reporter-junit-export reports/newman.xml
+```
+
 `poetry run pytest` sin argumentos ejecuta **toda** la suite, funcionales incluidas, así que necesita la demo levantada.
 
 ---
 
 # 14. Integración y despliegue continuo (Jenkins)
 
-El pipeline está definido en el `Jenkinsfile` de la raíz del proyecto. Jenkins obtiene este archivo desde el repositorio y ejecuta las etapas según la rama y el disparador configurados en el trabajo. La ejecución puede ser manual o automática mediante *Poll SCM*, según la configuración del Job.
+El pipeline está definido en el `Jenkinsfile` de la raíz del proyecto. Jenkins obtiene este archivo desde el repositorio y puede dispararse manualmente, mediante *Poll SCM* o automáticamente ante eventos de *commit/push* mediante el **Webhook de GitHub** (`/github-webhook/`). Los cambios planificados y defectos se rastrean en **GitHub Project** (Issues → Commits → PRs → Release).
 
 | # | Etapa | Descripción | Si falla |
 |---|-------|-------------|----------|
@@ -2109,9 +2141,14 @@ El pipeline está definido en el `Jenkinsfile` de la raíz del proyecto. Jenkins
 | 5 | Staging efímero | Despliega el wheel con una base de datos nueva. La API utiliza `127.0.0.1:5002` y el cliente `127.0.0.1:5003`. | Se detiene |
 | 6 | Pruebas de rendimiento (JMeter) | Ejecuta el plan JMeter en modo no gráfico contra la API de staging. Archiva los resultados JTL y el reporte HTML. Falla si no hay muestras o alguna falla. | Se detiene |
 | 7 | Pruebas funcionales (Selenium) | Ejecuta Selenium contra el cliente de staging (`CHAMBEAYA_BASE_URL`) y utiliza la API (`CHAMBEAYA_API_URL`) para preparar los datos de prueba. | Se detiene |
-| 8 | Pruebas de API (Postman/Newman) | Ejecuta con Newman (imagen Docker `postman/newman`) la colección BDD de `postman/` contra la API de staging y publica el reporte JUnit con los 42 escenarios. | Se detiene |
+| 8 | Pruebas de API (Postman/Newman) | Ejecuta con Newman (`postman/newman:6-alpine`) la colección BDD de `postman/` contra la API de staging verificando códigos HTTP, negocio y tiempos de respuesta (`reports/newman.xml`). | Se detiene |
 | 9 | OWASP ZAP Client y API Scan | Ejecuta Baseline sobre el cliente y API Scan sobre las operaciones de la API. Archiva reportes HTML y JSON. Solo las alertas High bloquean el pipeline. | Se detiene y no despliega |
-| 10 | Despliegue | Instala el mismo wheel en `$JENKINS_HOME/chambeaya`, con la API en `127.0.0.1:5000` y el cliente en `127.0.0.1:5001`. Si la nueva versión no responde, restaura la anterior. | Rollback automático |
+| 10 | Despliegue | Construye la imagen Docker (`Dockerfile`) y levanta los contenedores `api` (`:5000`) y `client` (`:5001`) con `docker compose` (`scripts/ci/deploy_docker.sh`). | Rollback automático |
+| 11 | Publicar imagen (Docker Hub) | *(Condicional)* Si `DOCKER_REPO` está configurado, publica la imagen versionada (`build-<N>`) y `:latest` en Docker Hub usando la credencial `dockerhub-creds`. | Se detiene |
+
+## Pruebas de API (Postman/Newman)
+
+La etapa `Pruebas de API (Postman/Newman)` ejecuta la imagen Docker `postman/newman:6-alpine` con `--network host` y `--user "$(id -u):$(id -g)"`, montando el workspace en `/etc/newman` contra `http://127.0.0.1:$STAGING_PORT`. Genera el reporte `reports/newman.xml` y lo publica en Jenkins con el plugin JUnit (`allowEmptyResults: true`).
 
 ## Pruebas de rendimiento (JMeter)
 
@@ -2134,23 +2171,25 @@ El Active Scan de la API puede enviar payloads y modificar datos. Por ello, se e
 
 Los reportes se guardan como `zap-client.html`, `zap-client.json`, `zap-api.html` y `zap-api.json`. Se archivan incluso si el escaneo falla, siempre que el mecanismo de archivado del pipeline esté configurado para ejecutarse independientemente del resultado de la etapa. Solo las alertas de severidad High bloquean el despliegue.
 
-## Despliegue (`scripts/ci/deploy.sh`)
+## Despliegue y Docker (`scripts/ci/deploy_docker.sh` y `docker-compose.yml`)
 
-El script se utiliza tanto para staging como para el despliegue final:
-
-- **Versiones:** cada versión se instala en `releases/<timestamp>` y el enlace simbólico `current` apunta a la versión activa. Se conservan la versión activa y la anterior.
-- **Base de datos:** staging utiliza una base nueva dentro del espacio de trabajo. En el despliegue final, la base de datos persiste entre versiones. Antes de migrar se genera un respaldo y se aplican `db upgrade` y `seed-demo`, que es idempotente.
-- **Ejecución:** el script recibe los parámetros `deploy.sh <dir> <api_port> <client_port>`. Levanta `chambeaya` (API) y `chambeaya-client` (cliente), configurando coherentemente `API_URL`, `APP_URL` y `CLIENT_ORIGINS`.
-- **Rollback:** si la nueva versión no responde correctamente (API en `/health` y cliente en `/`), se restaura la versión anterior junto con su base de datos.
+- **Staging efímero (`scripts/ci/deploy.sh`):** instala cada versión en `.staging/releases/<timestamp>` con una base SQLite aislada para ejecutar JMeter, Selenium, Newman y OWASP ZAP sin afectar al servidor principal.
+- **Imagen Docker (`Dockerfile`):** construcción *multi-stage* sobre `python:3.12-slim` (Poetry genera el `.whl` y la etapa *runtime* lo instala en `/opt/chambeaya/venv` ejecutando bajo el usuario no-root `chambeaya`).
+- **Orquestación (`docker-compose.yml`):** levanta dos servicios conectados a loopback (`api` en `127.0.0.1:5000` y `client` en `127.0.0.1:5001`), con volumen nombrado `chambeaya_data:/data` para persistir SQLite y entregables, migraciones automáticas (`flask db upgrade` + `flask seed-demo`) y *healthchecks* en `/health` y `/`.
+- **Respaldo y rollback (`scripts/ci/deploy_docker.sh`):** antes de actualizar, etiqueta la imagen estable como `:previous` y respalda `/data/chambeaya.db` dentro del volumen; si los *healthchecks* fallan tras recrear los contenedores, restaura la base de datos y levanta nuevamente la imagen `:previous`.
+- **Publicación opcional en Docker Hub:** si la variable de entorno `DOCKER_REPO` (por ejemplo `<usuario>/chambeaya`) y la credencial `dockerhub-creds` (*Username with password*) están definidas en Jenkins, el pipeline autentica con `docker login` y publica los tags `:build-<N>` y `:latest`.
 
 El servidor se ejecuta en modo demo y únicamente en localhost, debido a que `ProductionConfig` exige cookies `Secure` (HTTPS).
 
 ## Configuración necesaria en Jenkins
 
-- **Requisitos del agente:** Python 3, Java y Git. El pipeline instala Poetry en el espacio de trabajo. Para ejecutar ZAP también se necesita Linux y Docker.
+- **Requisitos del agente:** Python 3, Java y Git. El pipeline instala Poetry en el espacio de trabajo. Para ejecutar Newman, OWASP ZAP y el despliegue en contenedores también se necesita Linux, Docker y Docker Compose (`docker compose`).
 - **Plugins:** instala SonarQube Scanner, JUnit, Pipeline, Workspace Cleanup y Timestamper.
 - **Servidor SonarQube:** en **Manage Jenkins → System → SonarQube servers**, configura un servidor llamado `SonarQube`, con su URL accesible desde el agente y una credencial de tipo `Secret text` con el token de análisis. Utiliza esa misma URL en `sonar.host.url` dentro de `sonar-project.properties`.
 - **SonarQube Scanner:** en **Manage Jenkins → Tools**, configura un SonarQube Scanner con el nombre `sonar-scanner`. La clave del proyecto debe coincidir con `sonar.projectKey` en `sonar-project.properties`.
 - **JMeter:** instala Apache JMeter 5.6.3 y define `JMETER_HOME` en los agentes que ejecuten las pruebas de rendimiento.
-- **Webhook:** configura en SonarQube un webhook hacia `http://<jenkins>/sonarqube-webhook/`. En Jenkins, **Manage Jenkins → System → Jenkins Location → Jenkins URL** debe contener una dirección accesible desde SonarQube. Si SonarQube rechaza el destino local, desactiva **Enable local webhooks validation** en su configuración de seguridad.
-- **Trabajo Jenkins:** crea un trabajo de tipo *Pipeline script from SCM*, selecciona el repositorio y la rama que contiene el `Jenkinsfile`, y establece `Jenkinsfile` como *Script Path*. Configura el disparador según el flujo de trabajo del equipo.
+- **Docker Hub (opcional):** agrega en **Manage Jenkins → Credentials** la credencial `dockerhub-creds` (*Username with password* con tu Access Token) y define la variable global `DOCKER_REPO=<usuario>/chambeaya`.
+- **Webhooks:**
+  - **SonarQube:** configura un webhook hacia `http://<jenkins>/sonarqube-webhook/`. En Jenkins, **Manage Jenkins → System → Jenkins Location → Jenkins URL** debe contener una dirección accesible desde SonarQube (si es local, desactiva **Enable local webhooks validation**).
+  - **GitHub:** configura un webhook en el repositorio hacia `http://<jenkins>/github-webhook/` para disparar el pipeline automáticamente con cada *push*.
+- **Trabajo Jenkins:** crea un trabajo de tipo *Pipeline script from SCM*, selecciona el repositorio y la rama que contiene el `Jenkinsfile`, y establece `Jenkinsfile` como *Script Path*. Activa el disparador **GitHub hook trigger for GITScm polling** (o *Poll SCM* según el entorno).

@@ -156,8 +156,38 @@ pipeline {
       post { always { archiveArtifacts artifacts: 'reports/zap-client.html,reports/zap-client.json,reports/zap-api.html,reports/zap-api.json', allowEmptyArchive: true } }
     }
     stage('Despliegue') {
-      // solo se llega aqui si todo lo anterior paso; fuera del workspace para sobrevivir a cleanWs
-      steps { sh 'sh scripts/ci/deploy.sh "$JENKINS_HOME/chambeaya" "$APP_PORT" "$APP_CLIENT_PORT"' }
+      // solo se llega aqui si todo lo anterior paso; construye imagen Docker y despliega contenedores con rollback
+      steps {
+        script {
+          def imageName = env.DOCKER_REPO?.trim() ? env.DOCKER_REPO.trim() : 'chambeaya'
+          sh "sh scripts/ci/deploy_docker.sh \"\$JENKINS_HOME/chambeaya\" \"\$APP_PORT\" \"\$APP_CLIENT_PORT\" \"build-\${BUILD_NUMBER}\" '${imageName}'"
+        }
+      }
+    }
+    stage('Publicar imagen (Docker Hub)') {
+      // se ejecuta solo si DOCKER_REPO esta configurado en Jenkins (ej. usuario/chambeaya) junto a la credencial dockerhub-creds
+      when {
+        expression { return (env.DOCKER_REPO?.trim() ?: '') != '' }
+      }
+      steps {
+        script {
+          def imageName = env.DOCKER_REPO.trim()
+          def imageTag = "build-${env.BUILD_NUMBER}"
+          withCredentials([usernamePassword(
+            credentialsId: 'dockerhub-creds',
+            usernameVariable: 'DOCKER_USER',
+            passwordVariable: 'DOCKER_PASS'
+          )]) {
+            sh """
+              set -eu
+              echo "\$DOCKER_PASS" | docker login -u "\$DOCKER_USER" --password-stdin
+              docker push '${imageName}:${imageTag}'
+              docker push '${imageName}:latest'
+              docker logout
+            """
+          }
+        }
+      }
     }
   }
   post {
