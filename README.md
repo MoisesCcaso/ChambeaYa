@@ -68,7 +68,8 @@ Abre el cliente en `http://127.0.0.1:5001`; la API REST queda en `http://127.0.0
 - [9. Ejecución local](#9-ejecución-local)
   - [9.1 Instalación y arranque](#91-instalación-y-arranque)
   - [9.2 Modo demo](#92-modo-demo)
-  - [9.3 Verificación de correo (SMTP)](#93-verificación-de-correo-smtp)
+  - [9.3 Ejecución con Docker Compose](#93-ejecución-con-docker-compose)
+  - [9.4 Verificación de correo (SMTP)](#94-verificación-de-correo-smtp)
 - [10. Interfaz web](#10-interfaz-web)
 - [11. API REST](#11-api-rest)
 - [12. Persistencia y migraciones](#12-persistencia-y-migraciones)
@@ -157,7 +158,7 @@ El sistema aplica **diseño estratégico (DDD)**: el código se divide por *boun
 | Certificación | `certification` | Emisión y verificación de certificados digitales | `Certificate`, `PdfFile`, `QrCode` |
 | Notificaciones | `notifications` | Avisos automáticos de eventos del sistema (subdominio genérico) | `Notification` |
 
-Además hay dos paquetes transversales: **`shared`** (*shared kernel*: base de datos, mixins, errores de negocio y mensajes) y **`bootstrap`** (*composition root*: crea la app Flask, conecta las dependencias y sirve la interfaz web).
+Además hay dos paquetes transversales en la API y una aplicación cliente aparte: **`shared`** (*shared kernel*: base de datos, autenticación JWT, errores de negocio, eventos de dominio, mixins y acceso al contenedor), **`bootstrap`** (*composition root*: crea la app Flask de la API, conecta las dependencias, OpenAPI y migraciones) y **`client`** (app Flask independiente que sirve las vistas HTML/CSS/JS).
 
 ## 4.3 Entidades
 
@@ -452,13 +453,13 @@ flowchart LR
     db[("BD compartida<br/>SQLite")]
 
     browser -- "GET páginas" --> client
-    browser -- "fetch JSON · cookie de sesión + X-CSRFToken · CORS" --> api
+    browser -- "fetch JSON · Bearer JWT + X-CSRFToken · CORS" --> api
     infra --> db
 ```
 
-- **Cliente** (`client.app:create_app`): solo sirve HTML, CSS y JS. No importa código del backend ni accede a la base. El JS llama a la API con `fetch(API_URL + ruta, {credentials: "include"})`, obtiene el CSRF desde `GET /auth/csrf-token` y hace en el navegador las redirecciones según la sesión (`/auth/me`).
-- **API REST** (`bootstrap.app:create_app`): solo responde JSON (también los errores, incluido el 404). Acepta por CORS únicamente los orígenes de `CLIENT_ORIGINS`, con credenciales.
-- **Sesión:** la API y el cliente corren en el mismo host (`127.0.0.1`) para que la cookie de sesión (`SameSite=Lax`) viaje entre los dos puertos.
+- **Cliente** (`client.app:create_app`): solo sirve HTML, CSS y JS. No importa código del backend ni accede a la base. El JS llama a la API con `fetch(API_URL + ruta, {credentials: "include"})`, envía `Authorization: Bearer <access_token>` (almacenado en `sessionStorage`), obtiene el CSRF desde `GET /auth/csrf-token` y hace en el navegador las redirecciones según la sesión (`/auth/me`).
+- **API REST** (`bootstrap.app:create_app`): solo responde JSON (también los errores, incluido el 404). Acepta por CORS únicamente los orígenes exactos de `CLIENT_ORIGINS`, con credenciales.
+- **Origen y cookies CSRF:** la API y el cliente corren en el mismo host (`127.0.0.1`) para que la cookie de sesión CSRF (`SameSite=Lax`) viaje entre ambos puertos y coincida con `CLIENT_ORIGINS`. Abre el cliente en **`http://127.0.0.1:5001`** (no `localhost:5001`).
 
 | Variable | Dónde | Valor local |
 |----------|-------|-------------|
@@ -474,7 +475,7 @@ Monolito modular: una sola API Flask y una sola base de datos, divididas en boun
 flowchart TB
     client[["client (vistas)<br/>views · templates · static"]]
     subgraph bootstrap["bootstrap (composition root de la API)"]
-        app["app.py · dependencies.py · cors.py<br/>error_handlers.py · migrations"]
+        app["app.py · dependencies.py · routes.py · openapi.py<br/>cors.py · error_handlers.py · models.py · migrations"]
     end
     subgraph contexts["bounded contexts"]
         direction LR
@@ -493,7 +494,7 @@ flowchart TB
         api["api.py (fachada)"] --> application
         api --> domain
     end
-    shared[["shared kernel<br/>database · mixins · errors · messages"]]
+    shared[["shared kernel<br/>database · auth (JWT) · errors · domain_events · mixins · web"]]
 
     bootstrap --> contexts
     contexts --> shared
@@ -508,12 +509,21 @@ El código de implementación está en `src/main/` y las pruebas en `src/test/`.
 ```text
 ChambeaYa/
 ├── pyproject.toml / poetry.lock   ← dependencias y build (Poetry)
+├── Dockerfile / .dockerignore     ← imagen multi-stage (API + cliente)
+├── docker-compose.yml             ← orquestación local / despliegue (api + client)
 ├── sonar-project.properties       ← configuración de SonarQube
-├── Jenkinsfile                    ← pipeline de CI/CD
+├── Jenkinsfile                    ← pipeline de CI/CD (11 etapas + webhook GitHub)
 ├── demo.ps1                       ← demo en Windows
+├── postman/                       ← colección BDD (`ChambeaYa.postman_collection.json`) y especificación
+├── performance/                   ← plan de carga (`ChambeaYa - Pruebas de rendimiento.jmx`)
 ├── scripts/
 │   ├── demo_reset.sh              ← demo en Linux/macOS
-│   └── ci/deploy.sh               ← despliegue usado por Jenkins
+│   └── ci/
+│       ├── deploy.sh              ← staging efímero en Jenkins (:5002/:5003)
+│       ├── deploy_docker.sh       ← despliegue en contenedores Docker (:5000/:5001) + rollback
+│       ├── prepare_jmeter_plan.py ← adapta el JMX para ejecución headless
+│       ├── check_jmeter_results.py
+│       └── check_zap_reports.py
 └── src/
     ├── main/
     │   ├── config.py
@@ -521,32 +531,33 @@ ChambeaYa/
     │   ├── client/                ← cliente (vistas), app aparte
     │   │   ├── app.py · run.py    ← create_app() y entrada `chambeaya-client`
     │   │   ├── views.py           ← rutas que solo renderizan HTML
-    │   │   └── templates/ · static/   ← interfaz web (en español)
+    │   │   └── templates/ · static/   ← interfaz web y `static/js/contexts/`
     │   ├── bootstrap/             ← composition root de la API
     │   │   ├── app.py             ← create_app()
     │   │   ├── dependencies.py    ← contenedor de dependencias (DIP) y fachadas get_*_api()
-    │   │   ├── cors.py            ← CORS para el origen del cliente
+    │   │   ├── cors.py            ← CORS para orígenes exactos en CLIENT_ORIGINS
     │   │   ├── error_handlers.py  ← errores → JSON con su código HTTP
     │   │   ├── routes.py · health_routes.py
+    │   │   ├── openapi.py         ← contrato OpenAPI 3.0.3 (/openapi.json) y Swagger UI (/docs/)
     │   │   ├── models.py          ← registro de los modelos ORM
     │   │   ├── demo.py · email_cli.py
     │   │   └── migrations/        ← Alembic
-    │   ├── shared/                ← shared kernel: database, mixins, errors, mensajes
+    │   ├── shared/                ← shared kernel: database, auth, errors, domain_events, mixins, web
     │   ├── identity/              ← cada contexto:
-    │   ├── profiles/              │   ├── api.py (fachada pública)
-    │   ├── recruitment/           │   ├── domain/
-    │   ├── matching/              │   ├── application/
-    │   ├── internships/           │   ├── infrastructure/ (repos + models/)
-    │   ├── certification/         │   └── controllers/ (blueprints)
-    │   └── notifications/
+    │   ├── profiles/              │   ├── api.py (fachada pública, si aplica)
+    │   ├── recruitment/           │   ├── messages.py (mensajes HTTP/dominio)
+    │   ├── matching/              │   ├── domain/
+    │   ├── internships/           │   ├── application/
+    │   ├── certification/         │   ├── infrastructure/ (repos + models/)
+    │   └── notifications/         │   └── controllers/ (blueprints)
     └── test/
         ├── conftest.py
         ├── identity/ profiles/ recruitment/ matching/
         ├── internships/ certification/ notifications/   ← dominio, aplicación e infraestructura del contexto
         ├── shared/
-        ├── bootstrap/             ← app, contenedor, errores, CORS y flujos HTTP completos
+        ├── bootstrap/             ← app, contenedor, errores, CORS, OpenAPI, Postman y flujos HTTP
         ├── client/                ← vistas, plantillas y assets del cliente
-        ├── architecture/          ← reglas de dependencia entre contextos y con el cliente
+        ├── architecture/          ← reglas de dependencia entre contextos, capas, FKs y DI
         └── functional/            ← Selenium (Page Objects)
 ```
 
@@ -554,13 +565,13 @@ ChambeaYa/
 
 | Paquete / capa | Responsabilidad | Depende de |
 |----------------|-----------------|------------|
-| **`<contexto>/domain`** | Entidades, value objects, interfaces de repositorio, servicios de dominio | `shared` y, si hace falta, el `api.py` de otro contexto |
-| **`<contexto>/application`** | Casos de uso, orquestación y DTOs | Su `domain` |
-| **`<contexto>/infrastructure`** | Repositorios SQLAlchemy, modelos ORM, envío de correo | Su `domain` (implementa sus interfaces) y `shared` |
-| **`<contexto>/controllers`** | Blueprints Flask: HTTP, serialización JSON | Su `application`, `shared` y el contenedor de `bootstrap` (sus propios getters o las fachadas `get_*_api()` de otros contextos) |
-| **`<contexto>/api.py`** | API pública interna: fachada sobre sus repositorios y servicios, y entidades publicadas | Su `domain` y su `application` |
-| **`shared`** | Shared kernel técnico: `db`, mixins, errores de negocio con su código HTTP, eventos de dominio, autenticación JWT (`auth.py`) y acceso al contenedor (`web.py`) | Ningún contexto |
-| **`bootstrap`** | Composition root de la API: crea la app, conecta repositorios, servicios y fachadas, registra blueprints, CORS y errores | Todos los contextos |
+| **`<contexto>/domain`** | Entidades, value objects, interfaces de repositorio, servicios de dominio | Solo `shared` (nunca frameworks, capas externas ni otros contextos) |
+| **`<contexto>/application`** | Casos de uso, orquestación, event handlers y DTOs | Su `domain`, `shared` y `<otro_contexto>.api` (fachada `*Api` inyectada sin default `None`) |
+| **`<contexto>/infrastructure`** | Repositorios SQLAlchemy, modelos ORM, envío de correo, PDF/QR | Su `domain` (implementa sus interfaces) y `shared` |
+| **`<contexto>/controllers`** | Blueprints Flask: HTTP, serialización JSON | Su `application`, sus `messages.py`, `shared` (`auth_required`, `shared.web.container`) y `get_*_api()` permitidas |
+| **`<contexto>/api.py`** | API pública interna: fachada sobre sus repositorios/servicios y refs inmutables | Su `domain`, su `application`, sus `messages.py` y `shared` |
+| **`shared`** | Shared kernel técnico: `db`, `TimestampMixin`, errores HTTP (`errors.py`), `domain_events`, `auth` (JWT) y `web` (contenedor) | Ningún contexto ni `bootstrap` |
+| **`bootstrap`** | Composition root de la API: crea la app, conecta repositorios, servicios, event bus y fachadas, registra blueprints, CORS, OpenAPI y errores | Todos los contextos y `shared` |
 | **`client`** | Cliente (vistas): renderiza HTML y sirve CSS/JS que consumen la API REST | Solo Flask; nada del backend |
 
 La inyección de dependencias ocurre en **`bootstrap/dependencies.py`**. Ahí se crean los objetos concretos. Cada servicio recibe sus propios repositorios y, para hablar con otro contexto, la **fachada** de ese contexto (`get_profiles_api()`, `get_recruitment_api()`, …). Así un servicio de `recruitment` busca practicantes con `profiles.find_intern_by_user_id(...)` sin conocer el repositorio ni el código de `profiles`.
@@ -930,13 +941,13 @@ def _load_list(self, value): ...
 
 ```python
 # src/main/certification/controllers/certificate_routes.py
-from io import BytesIO                                    # stdlib
+from urllib.parse import quote                            # stdlib
 
-import qrcode                                             # terceros
-from flask import Blueprint, jsonify, send_file, session, url_for
+from flask import Blueprint, current_app, jsonify, send_file, g  # terceros
 
+from shared.auth import auth_required                     # shared kernel
 from shared.web import container                          # contenedor registrado por el composition root
-from shared.http_messages import NOT_AUTHENTICATED, COMPANY_NOT_FOUND  # shared kernel
+from certification.messages import CERTIFICATE_NOT_FOUND, NOT_AUTHENTICATED  # mensajes del contexto
 ```
 
 ## 6.3 Codificación Limpia (Clean Code)
@@ -1027,10 +1038,11 @@ Los imports se organizan según la dependencia entre capas: framework → domain
 
 ```python
 # src/main/recruitment/controllers/job_application_routes.py
-from flask import Blueprint, current_app, jsonify, session   # framework
+from flask import Blueprint, jsonify, g                        # framework
 
-from shared.web import container                             # contenedor registrado por el composition root
-from shared.http_messages import NOT_AUTHENTICATED, COMPANY_NOT_FOUND  # shared kernel
+from shared.auth import auth_required                          # shared kernel
+from shared.web import container                               # contenedor registrado por el composition root
+from recruitment.messages import NOT_AUTHENTICATED             # mensajes del contexto
 ```
 
 ### 6.3.5 Objetos con comportamiento (no anémicos)
@@ -1179,13 +1191,14 @@ def serialize_notification(notification):
 
 ### 6.4.2 OCP — Open/Closed Principle
 
-Para agregar un nuevo tipo de notificación solo se crea una constante en `Notification` y se invoca `NotificationsApi.notify()` desde un hook. No se modifica el ApplicationService, las rutas ni el repositorio del contexto `notifications`.
+Para agregar un nuevo tipo de notificación solo se crea una constante en `Notification` y se suscribe un handler al evento de dominio correspondiente en `NotificationEventHandler`. No se modifica el ApplicationService, las rutas ni el repositorio del contexto `notifications`, y los demás contextos permanecen desacoplados publicando eventos en `InMemoryEventBus`.
 
 ```python
 # src/main/notifications/domain/notification.py — Abierto a extensión
 class Notification:
     # Values are persisted and read by the frontend: they stay in Spanish.
     TYPE_JOB_APPLICATION_SELECTED = "POSTULACION_SELECCIONADA"
+    TYPE_JOB_APPLICATION_REJECTED = "POSTULACION_RECHAZADA"
     TYPE_EVALUATION_AVAILABLE = "EVALUACION_DISPONIBLE"
     TYPE_CERTIFICATE_ISSUED = "CERTIFICADO_EMITIDO"
     TYPE_NEW_SUGGESTIONS = "NUEVAS_SUGERENCIAS"
@@ -1214,18 +1227,19 @@ class NotificationApplicationService:
         )
         return self.writer.save(notification)
 
-# Hook en recruitment/controllers/job_application_routes.py — extensión sin modificar el contexto notifications
-container.get_notifications_api().notify(
-    recipient_user_id=intern.user_id,
-    notification_type="POSTULACION_RECHAZADA",
-    message="Tu postulación no fue seleccionada",
-    metadata={"postulacion_id": job_application_id},
-)
+# Suscripción reactiva en notifications/application/notification_event_handler.py
+def on_candidate_rejected(self, event):
+    self._notify_intern(
+        event.intern_id,
+        Notification.TYPE_JOB_APPLICATION_REJECTED,
+        "Tu postulación no fue seleccionada",
+        {"postulacion_id": event.job_application_id},
+    )
 ```
 
 ### 6.4.3 LSP — Liskov Substitution Principle
 
-`SqlAlchemyNotificacionRepository` implementa tanto `INotificacionWriter` como `INotificacionReader`. La misma instancia puede inyectarse en ambos roles sin alterar el comportamiento esperado. Si se creara un `PostgresNotificacionRepository` con las mismas interfaces, podría sustituir al actual sin cambiar el ApplicationService ni las rutas.
+`SqlAlchemyNotificationRepository` implementa tanto `INotificationWriter` como `INotificationReader`. La misma instancia puede inyectarse en ambos roles sin alterar el comportamiento esperado. Si se creara un `PostgresNotificationRepository` con las mismas interfaces, podría sustituir al actual sin cambiar el ApplicationService ni las rutas.
 
 ```python
 # src/main/notifications/infrastructure/sqlalchemy_notification_repository.py
@@ -1245,7 +1259,7 @@ def build_notification_service():
 
 ### 6.4.4 ISP — Interface Segregation Principle
 
-En lugar de un `INotificacionRepository` con 6 métodos, se segregaron dos interfaces especializadas. El ApplicationService las recibe como dependencias separadas; `create_notification` solo usa `writer`, `list_notifications` solo usa `reader`.
+En lugar de un `INotificationRepository` con 6 métodos, se segregaron dos interfaces especializadas. El ApplicationService las exige en su constructor como dependencias obligatorias separadas; `create_notification` solo usa `writer`, `list_notifications` solo usa `reader`.
 
 ```python
 # src/main/notifications/domain/i_notification_writer.py — Solo escritura
@@ -1278,16 +1292,20 @@ class INotificationReader(ABC):
 
 # src/main/notifications/application/notification_application_service.py
 class NotificationApplicationService:
-    def __init__(self, writer=None, reader=None):
+    def __init__(self, writer, reader):
         self.writer = writer    # solo INotificationWriter
         self.reader = reader    # solo INotificationReader
 
-    def create_notification(self, ...):
-        self._require_writer()
+    def create_notification(self, recipient_user_id, notification_type, message, metadata=None):
+        notification = Notification(
+            recipient_user_id=recipient_user_id,
+            notification_type=notification_type,
+            message=message,
+            metadata=metadata,
+        )
         return self.writer.save(notification)   # solo usa writer
 
     def list_notifications(self, user_id):
-        self._require_reader()
         return self.reader.find_by_user_id(user_id)  # solo usa reader
 ```
 
@@ -1304,12 +1322,17 @@ class INotificationWriter(ABC):
 
 # src/main/notifications/application/notification_application_service.py — Alta capa
 class NotificationApplicationService:
-    def __init__(self, writer=None, reader=None):
+    def __init__(self, writer, reader):
         self.writer = writer  # depende de abstracción, no de concreción
         self.reader = reader
 
-    def create_notification(self, ...):
-        self._require_writer()
+    def create_notification(self, recipient_user_id, notification_type, message, metadata=None):
+        notification = Notification(
+            recipient_user_id=recipient_user_id,
+            notification_type=notification_type,
+            message=message,
+            metadata=metadata,
+        )
         return self.writer.save(notification)
 
 # src/main/notifications/infrastructure/sqlalchemy_notification_repository.py — Baja capa
@@ -1729,10 +1752,24 @@ En modo demo los tokens de activación y recuperación se muestran en pantalla, 
 
 ### Problemas frecuentes
 
-- **El puerto 5000 o 5001 está ocupado:** detén la otra aplicación con `Ctrl+C`.
+- **El puerto 5000 o 5001 está ocupado:** detén la otra aplicación con `Ctrl+C` (o libera con `sudo fuser -k 5000/tcp 5001/tcp` / `docker compose -p chambeaya down`).
+- **Error `Failed to fetch` al iniciar sesión o registrar en el navegador:** asegúrate de abrir el cliente en **`http://127.0.0.1:5001`** y **no** en `http://localhost:5001`; `CLIENT_ORIGINS` acepta únicamente `http://127.0.0.1:5001` y la cookie CSRF (`SameSite=Lax`) requiere el mismo host que la API (`127.0.0.1:5000`).
 - **Cambió el esquema de la base:** vuelve a iniciar la demo con reinicio (`.\demo.ps1 -Reset` o `scripts/demo_reset.sh`).
 
-## 9.3 Verificación de correo (SMTP)
+## 9.3 Ejecución con Docker Compose
+
+El proyecto incluye `Dockerfile` (multi-stage sobre `python:3.12-slim`) y `docker-compose.yml` para levantar ambos servicios en contenedores sin instalar Python/Poetry en el host:
+
+```bash
+docker compose up --build -d
+docker compose ps
+```
+
+- **API REST:** `http://127.0.0.1:5000/health` (`{"service":"ChambeaYa","status":"ok"}`) y Swagger UI en `http://127.0.0.1:5000/docs/`.
+- **Cliente web:** `http://127.0.0.1:5001/`.
+- Los datos SQLite y entregables persisten en el volumen nombrado `chambeaya_data` (`/data`). Para detener los contenedores: `docker compose down` (agrega `-v` solo si deseas reiniciar el volumen).
+
+## 9.4 Verificación de correo (SMTP)
 
 Las cuentas nuevas permanecen en estado `pendiente` hasta que el usuario abre el enlace de activación enviado a su correo. Para usar un servidor SMTP real, configura en `.env`:
 
@@ -1783,7 +1820,7 @@ La ruta `/app` detecta el rol de la sesión y presenta únicamente sus funciones
 - **Practicante:** perfil, oportunidades, sugerencias, postulaciones, prácticas, entregables, evaluaciones, certificados y notificaciones.
 - **Empresa:** perfil, convocatorias, candidatos, selección, prácticas, evaluaciones, emisión de certificados y notificaciones.
 
-Las vistas consumen los endpoints de la [API REST](#11-api-rest) por HTTP: `common.js` antepone `window.CHAMBEAYA_API_URL` (valor de `API_URL`) a cada ruta, envía la cookie de sesión con `credentials: "include"` y obtiene el token CSRF desde `GET /auth/csrf-token`. Lo renueva después del login y del logout. Los links que devuelve la API (entregables, PDF y QR del certificado) se arman con `Chambea.apiUrl()`. Como el cliente no ve la sesión, las redirecciones las hace el JS: `/app` vuelve a `/ingresar` si `/auth/me` responde 401, e `/ingresar` y `/registro` pasan a `/app` si ya hay sesión. Los errores de validación y de autorización se muestran en contexto, y las acciones incluyen estados de carga, confirmaciones y estados vacíos.
+Las vistas consumen los endpoints de la [API REST](#11-api-rest) por HTTP: `common.js` antepone `window.CHAMBEAYA_API_URL` (valor de `API_URL`) a cada ruta, adjunta `Authorization: Bearer <access_token>` desde `sessionStorage`, envía la cookie CSRF con `credentials: "include"` y obtiene el token `X-CSRFToken` desde `GET /auth/csrf-token` en toda escritura. Los links que devuelve la API (entregables, PDF y QR del certificado) se arman con `Chambea.apiUrl()`. Como el cliente no ve el token del usuario en servidor, las redirecciones las hace el JS: `/app` vuelve a `/ingresar` si `/auth/me` responde 401, e `/ingresar` y `/registro` pasan a `/app` si ya hay sesión. Los errores de validación y de autorización se muestran en contexto, y las acciones incluyen estados de carga, confirmaciones y estados vacíos.
 
 **Diseño.** Paleta sobria de azul profundo y grises fríos, con `#0062fc` como color primario, tomado de la identidad gráfica de ChambeaYa. No usa degradados. Las pantallas priorizan tablas, listas y secciones amplias sobre grupos repetitivos de tarjetas, con navegación adaptable para escritorio, tableta y móvil.
 
@@ -1794,10 +1831,11 @@ Las vistas consumen los endpoints de la [API REST](#11-api-rest) por HTTP: `comm
 | `src/main/client/static/css/app.css` | Sistema visual y responsive |
 | `src/main/client/static/icons.svg` | Iconografía SVG reutilizable |
 | `src/main/client/static/img/` | Logos horizontal y cuadrado |
-| `src/main/client/static/js/common.js` | Utilidades y cliente HTTP de la API (URL base, cookie, CSRF) |
-| `src/main/client/static/js/app.js` | Interacción de la aplicación |
+| `src/main/client/static/js/common.js` | Utilidades y cliente HTTP de la API (URL base, Bearer JWT, cookie CSRF) |
+| `src/main/client/static/js/contexts/` | Módulos JS por contexto (`core`, `dashboard`, `profile`, `recruitment`, `matching`, `internships`, `certification`, `notifications`) |
+| `src/main/client/static/js/app.js` | Orquestación de la aplicación autenticada |
 | `src/main/client/static/js/auth.js` | Flujos de autenticación |
-| `src/main/client/static/js/verify.js` | Validación de certificados |
+| `src/main/client/static/js/verify.js` | Validación pública de certificados |
 
 ---
 
@@ -2130,31 +2168,62 @@ docker run --rm --network host --user "$(id -u):$(id -g)" -v "$PWD:/etc/newman" 
 
 # 14. Integración y despliegue continuo (Jenkins)
 
-El pipeline está definido en el `Jenkinsfile` de la raíz del proyecto. Jenkins obtiene este archivo desde el repositorio y puede dispararse manualmente, mediante *Poll SCM* o automáticamente ante eventos de *commit/push* mediante el **Webhook de GitHub** (`/github-webhook/`). Los cambios planificados y defectos se rastrean en **GitHub Project** (Issues → Commits → PRs → Release).
+El pipeline declarativo está definido en el [`Jenkinsfile`](Jenkinsfile) de la raíz del proyecto. Se ejecuta en un agente Linux con Docker y se dispara automáticamente ante eventos de *push* mediante `triggers { githubPush() }` (Webhook de GitHub en `/github-webhook/`) o manualmente desde Jenkins.
 
-| # | Etapa | Descripción | Si falla |
-|---|-------|-------------|----------|
-| 1 | Build (Poetry) | Instala las dependencias, construye el paquete mediante `poetry build` y archiva el wheel generado. | Se detiene |
-| 2 | Pruebas unitarias | Ejecuta pytest, excluyendo las pruebas funcionales, y genera los reportes JUnit y de cobertura. | Se detiene |
-| 3 | Análisis SonarQube | Analiza el código mediante `sonar-scanner` y `sonar-project.properties`. | Se detiene |
-| 4 | Quality Gate | Espera el resultado del análisis de SonarQube, con un tiempo máximo de cinco minutos. | Se detiene |
-| 5 | Staging efímero | Despliega el wheel con una base de datos nueva. La API utiliza `127.0.0.1:5002` y el cliente `127.0.0.1:5003`. | Se detiene |
-| 6 | Pruebas de rendimiento (JMeter) | Ejecuta el plan JMeter en modo no gráfico contra la API de staging. Archiva los resultados JTL y el reporte HTML. Falla si no hay muestras o alguna falla. | Se detiene |
-| 7 | Pruebas funcionales (Selenium) | Ejecuta Selenium contra el cliente de staging (`CHAMBEAYA_BASE_URL`) y utiliza la API (`CHAMBEAYA_API_URL`) para preparar los datos de prueba. | Se detiene |
-| 8 | Pruebas de API (Postman/Newman) | Ejecuta con Newman (`postman/newman:6-alpine`) la colección BDD de `postman/` contra la API de staging verificando códigos HTTP, negocio y tiempos de respuesta (`reports/newman.xml`). | Se detiene |
-| 9 | OWASP ZAP Client y API Scan | Ejecuta Baseline sobre el cliente y API Scan sobre las operaciones de la API. Archiva reportes HTML y JSON. Solo las alertas High bloquean el pipeline. | Se detiene y no despliega |
-| 10 | Despliegue | Construye la imagen Docker (`Dockerfile`) y levanta los contenedores `api` (`:5000`) y `client` (`:5001`) con `docker compose` (`scripts/ci/deploy_docker.sh`). | Rollback automático |
-| 11 | Publicar imagen (Docker Hub) | *(Condicional)* Si `DOCKER_REPO` está configurado, publica la imagen versionada (`build-<N>`) y `:latest` en Docker Hub usando la credencial `dockerhub-creds`. | Se detiene |
+```mermaid
+flowchart LR
+    gh["GitHub Push<br/>(Webhook)"] --> s1["1. Build<br/>(Poetry wheel)"]
+    s1 --> s2["2. Pruebas unitarias<br/>y arquitectura (pytest)"]
+    s2 --> s3["3. Análisis estático<br/>(SonarQube)"]
+    s3 --> s4["4. Quality Gate<br/>(5 min)"]
+    s4 --> s5["5. Staging efímero<br/>(:5002 / :5003)"]
+    s5 --> s6["6. Rendimiento<br/>(JMeter)"]
+    s6 --> s7["7. Funcionales<br/>(Selenium)"]
+    s7 --> s8["8. API BDD<br/>(Postman/Newman)"]
+    s8 --> s9["9. Seguridad<br/>(OWASP ZAP)"]
+    s9 --> s10["10. Despliegue Docker<br/>(:5000 / :5001 + rollback)"]
+    s10 -. "si DOCKER_REPO != ''" .-> s11["11. Publicar imagen<br/>(Docker Hub)"]
+```
 
-## Pruebas de API (Postman/Newman)
+### Directivas y variables del `Jenkinsfile`
 
-La etapa `Pruebas de API (Postman/Newman)` ejecuta la imagen Docker `postman/newman:6-alpine` con `--network host` y `--user "$(id -u):$(id -g)"`, montando el workspace en `/etc/newman` contra `http://127.0.0.1:$STAGING_PORT`. Genera el reporte `reports/newman.xml` y lo publica en Jenkins con el plugin JUnit (`allowEmptyResults: true`).
+- **Concurrencia (`options`):** `timestamps()` y `disableConcurrentBuilds()` garantizan un único build a la vez, ya que tanto el staging (`:5002`/`:5003`) como el despliegue final (`:5000`/`:5001`) usan puertos fijos en el host.
+- **Disparador (`triggers`):** `githubPush()` escucha notificaciones del Webhook de GitHub sobre las ramas configuradas en el Job (`*/development` y `*/main`).
+- **Entorno (`environment`):** `POETRY_VIRTUALENVS_IN_PROJECT='true'`, `APP_PORT='5000'`, `APP_CLIENT_PORT='5001'`, `STAGING_PORT='5002'`, `STAGING_CLIENT_PORT='5003'` (y opcionalmente `DOCKER_REPO` para habilitar el push a Docker Hub).
+- **Limpieza (`post { always }`):** al terminar (éxito o fallo), detiene los procesos de `.staging/*.pid` y ejecuta `cleanWs()` para limpiar el workspace temporal.
+
+### Etapas del pipeline
+
+| # | Etapa | Herramienta / Artefacto | Descripción | Si falla |
+|---|---|---|---|---|
+| 1 | Build (Poetry) | Poetry `2.4.3` · `dist/*.whl` | Crea `.poetry-venv`, instala dependencias desde `poetry.lock`, empaqueta wheel/tar.gz (`poetry build`) y archiva `dist/*` con `fingerprint: true`. | Se detiene |
+| 2 | Pruebas unitarias | `pytest` · `reports/junit.xml` · `reports/coverage.xml` | Ejecuta las 567 pruebas unitarias, arquitectura (`src/test/architecture/`) e integración (`--ignore=src/test/functional`) y genera JUnit + cobertura XML. | Se detiene |
+| 3 | Análisis SonarQube | `sonar-scanner` · `sonar-project.properties` | Envía métricas de código, duplicación, complejidad y cobertura (`reports/coverage.xml`) al servidor `SonarQube`. | Se detiene |
+| 4 | Quality Gate | Webhook SonarQube → Jenkins | Espera el veredicto del Quality Gate (`waitForQualityGate abortPipeline: true`) con timeout de 5 minutos. | Se detiene |
+| 5 | Staging efímero | `scripts/ci/deploy.sh` | Despliega el wheel en `$WORKSPACE/.staging` con BD SQLite nueva en `127.0.0.1:5002` (API) y `127.0.0.1:5003` (cliente). | Se detiene |
+| 6 | Pruebas de rendimiento (JMeter) | Apache JMeter · `reports/jmeter.jtl` · `reports/jmeter-html/` | Adapta el JMX (`prepare_jmeter_plan.py`), ejecuta en modo no gráfico contra `:5002` y valida con `check_jmeter_results.py` (0 fallos, >0 muestras). | Se detiene |
+| 7 | Pruebas funcionales (Selenium) | Selenium WebDriver · `reports/functional.xml` · `reports/functional.html` | Ejecuta las 37 pruebas E2E en Chrome headless contra `:5003`/`:5002` usando Page Objects y archiva reporte HTML autocontenido. | Se detiene |
+| 8 | Pruebas de API (Postman/Newman) | `postman/newman:6-alpine` · `reports/newman.xml` | Ejecuta los 42 escenarios BDD de `postman/` contra `:5002`, validando códigos HTTP, valores de negocio y tiempos de respuesta (`max_response_ms`). | Se detiene |
+| 9 | OWASP ZAP Client y API Scan | `ghcr.io/zaproxy/zaproxy:stable` · `reports/zap-*.{html,json}` | Ejecuta `zap-baseline.py` sobre el cliente (`:5003`) y `zap-api-scan.py` sobre `/openapi.json` (`:5002`). `check_zap_reports.py` bloquea ante alertas **High**. | Se detiene y no despliega |
+| 10 | Despliegue | Docker + `docker compose` · `scripts/ci/deploy_docker.sh` | Construye la imagen multi-stage (`Dockerfile`), respalda SQLite en `chambeaya_data` y levanta `api` (`:5000`) y `client` (`:5001`). | Rollback automático a `:previous` |
+| 11 | Publicar imagen (Docker Hub) | `docker push` *(condicional)* | Se ejecuta solo si `DOCKER_REPO` no está vacío; autentica con `dockerhub-creds` y publica `:build-<N>` y `:latest`. | Se detiene |
+
+## Construcción automática y pruebas base (Etapas 1–4)
+
+1. **Construcción automática:** el pipeline instala Poetry `2.4.3` dentro de `.poetry-venv` en el workspace (sin depender de instalaciones globales), resuelve dependencias exactamente según `poetry.lock` y genera los artefactos reproducibles en `dist/`.
+2. **Pruebas unitarias y arquitectura:** además de los tests de dominio, aplicación, repositorio e integración, ejecuta `src/test/architecture/` asegurando que el monolito modular mantiene aislamiento estricto entre *bounded contexts*, cero FKs cruzadas y cobertura medida en `reports/coverage.xml`.
+3. **SonarQube y Quality Gate:** la etapa 3 ejecuta `sonar-scanner` usando las exclusiones de cobertura configuradas en `sonar-project.properties` (migraciones, cliente estático JS y entrypoints), y la etapa 4 bloquea el avance si no se cumple el Quality Gate.
 
 ## Pruebas de rendimiento (JMeter)
 
-JMeter guarda los resultados en `reports/jmeter.jtl` y el tablero HTML en `reports/jmeter-html/`. En CI se desactivan los listeners gráficos en una copia temporal del plan para ejecutar las pruebas en modo no gráfico. El archivo JMX original se conserva para abrirlo y editarlo desde la interfaz gráfica.
+JMeter guarda los resultados en `reports/jmeter.jtl` y el tablero HTML en `reports/jmeter-html/`. En CI `scripts/ci/prepare_jmeter_plan.py` desactiva los listeners gráficos en una copia temporal del plan para ejecutar las pruebas en modo no gráfico; el archivo JMX original se conserva para abrirlo desde la interfaz gráfica. Finalmente `scripts/ci/check_jmeter_results.py` falla el build si no hubo muestras o si alguna muestra falló.
 
-En cada agente que ejecute las pruebas de rendimiento se requiere Apache JMeter 5.6.3 y la variable `JMETER_HOME`, que debe apuntar a su carpeta raíz, donde se encuentra `bin/jmeter`. El pipeline invoca `$JMETER_HOME/bin/jmeter`.
+En cada agente que ejecute las pruebas de rendimiento se requiere Apache JMeter 5.6.3 y la variable `JMETER_HOME` apuntando a su carpeta raíz (`$JMETER_HOME/bin/jmeter`).
+
+## Pruebas funcionales (Selenium) y de API (Postman/Newman)
+
+- **Selenium (`src/test/functional/`):** recibe `CHAMBEAYA_BASE_URL=http://127.0.0.1:5003` y `CHAMBEAYA_API_URL=http://127.0.0.1:5002`, ejecutando los flujos de registro, login, recuperación, perfiles, convocatorias y postulaciones sobre Chrome headless y generando `reports/functional.xml` y `reports/functional.html`.
+- **Postman/Newman:** corre en contenedor `postman/newman:6-alpine` con `--network host --user "$(id -u):$(id -g)"` (evita problemas de permisos de archivos en `reports/`), montando el workspace en `/etc/newman` contra `http://127.0.0.1:$STAGING_PORT`. Recorre los 42 escenarios BDD en orden y publica `reports/newman.xml` en Jenkins.
 
 ## Análisis de seguridad (OWASP ZAP)
 
@@ -2162,34 +2231,34 @@ ZAP utiliza Docker con `--network host` para acceder a los puertos loopback del 
 
 El análisis comprende dos procesos:
 
-- **Baseline (cliente):** rastrea el cliente mediante el spider tradicional durante un máximo de un minuto y aplica reglas pasivas sin enviar ataques. Se activa el registro detallado mediante `-d`. Este modo no utiliza una política de Active Scan como `Dev Standard`.
-- **API Scan:** importa el documento `/openapi.json` y ejecuta un análisis activo sobre las operaciones descritas. La API genera este documento a partir de sus blueprints REST registrados.
+- **Baseline (cliente):** rastrea el cliente (`:5003`) mediante el spider tradicional durante un máximo de un minuto y aplica reglas pasivas sin enviar ataques (`-d` para detalle).
+- **API Scan:** importa `http://127.0.0.1:5002/openapi.json` (generado desde los blueprints registrados) y ejecuta un análisis activo (`maxScanDurationInMins=5`) sobre las operaciones descritas. Al correr contra el staging efímero, los payloads de prueba nunca tocan la base de datos de producción.
 
-Durante el staging, el documento se encuentra disponible en `http://127.0.0.1:5002/openapi.json`. El campo `servers` se genera utilizando el host y puerto que atendieron la solicitud, por lo que ZAP apunta al staging (`:5002`) y no al despliegue final (`:5000`).
-
-El Active Scan de la API puede enviar payloads y modificar datos. Por ello, se ejecuta exclusivamente contra el staging efímero, cuya base de datos se elimina al finalizar el pipeline.
-
-Los reportes se guardan como `zap-client.html`, `zap-client.json`, `zap-api.html` y `zap-api.json`. Se archivan incluso si el escaneo falla, siempre que el mecanismo de archivado del pipeline esté configurado para ejecutarse independientemente del resultado de la etapa. Solo las alertas de severidad High bloquean el despliegue.
+Los reportes `zap-client.{html,json}` y `zap-api.{html,json}` se archivan siempre en el build. `scripts/ci/check_zap_reports.py` inspecciona ambos JSON y rechaza el pipeline únicamente si detecta alertas de severidad **High** (`riskcode == 3`).
 
 ## Despliegue y Docker (`scripts/ci/deploy_docker.sh` y `docker-compose.yml`)
 
-- **Staging efímero (`scripts/ci/deploy.sh`):** instala cada versión en `.staging/releases/<timestamp>` con una base SQLite aislada para ejecutar JMeter, Selenium, Newman y OWASP ZAP sin afectar al servidor principal.
-- **Imagen Docker (`Dockerfile`):** construcción *multi-stage* sobre `python:3.12-slim` (Poetry genera el `.whl` y la etapa *runtime* lo instala en `/opt/chambeaya/venv` ejecutando bajo el usuario no-root `chambeaya`).
+- **Staging efímero (`scripts/ci/deploy.sh`):** instala cada versión en `.staging/releases/<timestamp>` con una base SQLite aislada en `:5002`/`:5003` para ejecutar JMeter, Selenium, Newman y OWASP ZAP sin afectar al servidor principal.
+- **Imagen Docker (`Dockerfile`):** construcción *multi-stage* sobre `python:3.12-slim` (Poetry genera el `.whl` y la etapa *runtime* lo instala en `/opt/chambeaya/venv` ejecutando bajo el usuario no-root `chambeaya` con `/opt/chambeaya/venv/lib/instance` enlazado a `/data`).
 - **Orquestación (`docker-compose.yml`):** levanta dos servicios conectados a loopback (`api` en `127.0.0.1:5000` y `client` en `127.0.0.1:5001`), con volumen nombrado `chambeaya_data:/data` para persistir SQLite y entregables, migraciones automáticas (`flask db upgrade` + `flask seed-demo`) y *healthchecks* en `/health` y `/`.
-- **Respaldo y rollback (`scripts/ci/deploy_docker.sh`):** antes de actualizar, etiqueta la imagen estable como `:previous` y respalda `/data/chambeaya.db` dentro del volumen; si los *healthchecks* fallan tras recrear los contenedores, restaura la base de datos y levanta nuevamente la imagen `:previous`.
+- **Respaldo y rollback (`scripts/ci/deploy_docker.sh`):** detiene PIDs heredados si existieran, etiqueta la imagen estable actual como `:previous`, respalda `/data/chambeaya.db` a `/data/chambeaya.db.bak` dentro del volumen y recrea los contenedores; si los *healthchecks* fallan dentro de 30 s, muestra logs, restaura la base de datos y levanta nuevamente `:previous`.
 - **Publicación opcional en Docker Hub:** si la variable de entorno `DOCKER_REPO` (por ejemplo `<usuario>/chambeaya`) y la credencial `dockerhub-creds` (*Username with password*) están definidas en Jenkins, el pipeline autentica con `docker login` y publica los tags `:build-<N>` y `:latest`.
 
 El servidor se ejecuta en modo demo y únicamente en localhost, debido a que `ProductionConfig` exige cookies `Secure` (HTTPS).
 
+## Gestión de Issues y trazabilidad
+
+Cada cambio en el pipeline nace de un Issue en **GitHub Project** (columnas `TO-DO` → `CURRENT` → `ITERATION` → `IN PROGRESS` → `FIX VALIDATION` → `DONE`) y se integra mediante ramas desde `development` con commits vinculados (`Ref #id` / `Fix #id`) y Pull Requests revisados antes de promover a `main` y publicar un **GitHub Release** (`v1.0.0`, `v1.1.0`, …).
+
 ## Configuración necesaria en Jenkins
 
-- **Requisitos del agente:** Python 3, Java y Git. El pipeline instala Poetry en el espacio de trabajo. Para ejecutar Newman, OWASP ZAP y el despliegue en contenedores también se necesita Linux, Docker y Docker Compose (`docker compose`).
-- **Plugins:** instala SonarQube Scanner, JUnit, Pipeline, Workspace Cleanup y Timestamper.
+- **Requisitos del agente:** Python 3, Java y Git. El pipeline instala Poetry en el espacio de trabajo. Para ejecutar Newman, OWASP ZAP y el despliegue en contenedores también se necesita Linux, Docker (`jenkins` en el grupo `docker`) y Docker Compose (`docker compose`).
+- **Plugins:** instala **GitHub**, **SonarQube Scanner**, **JUnit**, **Pipeline**, **Workspace Cleanup** y **Timestamper**.
 - **Servidor SonarQube:** en **Manage Jenkins → System → SonarQube servers**, configura un servidor llamado `SonarQube`, con su URL accesible desde el agente y una credencial de tipo `Secret text` con el token de análisis. Utiliza esa misma URL en `sonar.host.url` dentro de `sonar-project.properties`.
 - **SonarQube Scanner:** en **Manage Jenkins → Tools**, configura un SonarQube Scanner con el nombre `sonar-scanner`. La clave del proyecto debe coincidir con `sonar.projectKey` en `sonar-project.properties`.
 - **JMeter:** instala Apache JMeter 5.6.3 y define `JMETER_HOME` en los agentes que ejecuten las pruebas de rendimiento.
 - **Docker Hub (opcional):** agrega en **Manage Jenkins → Credentials** la credencial `dockerhub-creds` (*Username with password* con tu Access Token) y define la variable global `DOCKER_REPO=<usuario>/chambeaya`.
 - **Webhooks:**
   - **SonarQube:** configura un webhook hacia `http://<jenkins>/sonarqube-webhook/`. En Jenkins, **Manage Jenkins → System → Jenkins Location → Jenkins URL** debe contener una dirección accesible desde SonarQube (si es local, desactiva **Enable local webhooks validation**).
-  - **GitHub:** configura un webhook en el repositorio hacia `http://<jenkins>/github-webhook/` para disparar el pipeline automáticamente con cada *push*.
-- **Trabajo Jenkins:** crea un trabajo de tipo *Pipeline script from SCM*, selecciona el repositorio y la rama que contiene el `Jenkinsfile`, y establece `Jenkinsfile` como *Script Path*. Activa el disparador **GitHub hook trigger for GITScm polling** (o *Poll SCM* según el entorno).
+  - **GitHub:** configura un webhook en el repositorio hacia `http://<jenkins>/github-webhook/` para disparar el pipeline automáticamente con cada *push* (en entornos locales detrás de NAT se puede reenviar con `npx smee-client@2 -u <canal_smee> -t http://localhost:8081/github-webhook/`).
+- **Trabajo Jenkins:** crea un trabajo de tipo *Pipeline script from SCM*, selecciona el repositorio y configura **Branches to build** con `*/development` y `*/main`, estableciendo `Jenkinsfile` como *Script Path*. Activa el disparador **GitHub hook trigger for GITScm polling** (respaldado por `triggers { githubPush() }` en el `Jenkinsfile`).
