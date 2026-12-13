@@ -2,6 +2,7 @@ pipeline {
   agent any
   // un build a la vez: staging y servidor usan puertos fijos
   options { timestamps(); disableConcurrentBuilds() }
+  triggers { githubPush() }
   environment {
     POETRY_VIRTUALENVS_IN_PROJECT = 'true'
     // API REST y cliente (vistas) en procesos y puertos distintos.
