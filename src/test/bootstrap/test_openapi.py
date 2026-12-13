@@ -120,3 +120,11 @@ def test_dado_el_contrato_cuando_se_revisan_errores_y_validaciones_entonces_coin
     assert schemas["JobPosting"]["properties"]["descripcion"]["nullable"] is True
     assert schemas["JobPostingInput"]["required"] == ["titulo"]
 
+
+def test_dado_busqueda_publica_cuando_se_revisa_openapi_entonces_declara_q_y_habilidad(app):
+    document = build_openapi_document(app, "http://localhost")
+    parameters = document["paths"]["/convocatorias"]["get"]["parameters"]
+
+    assert [param["name"] for param in parameters] == ["q", "habilidad"]
+    assert all(param["in"] == "query" and param["required"] is False for param in parameters)
+

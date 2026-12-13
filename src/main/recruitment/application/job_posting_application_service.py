@@ -76,8 +76,11 @@ class JobPostingApplicationService:
             raise NotFoundError(JOB_POSTING_NOT_FOUND)
         return job_posting
 
-    def search(self, query=None, status=None):
-        return self.job_posting_repository.search(query=query, status=status)
+    def search(self, query=None, status=None, skill=None):
+        job_postings = self.job_posting_repository.search(query=query, status=status)
+        if not skill or not str(skill).strip():
+            return job_postings
+        return [item for item in job_postings if item.has_skill(skill)]
 
     def find_by_id(self, job_posting_id, viewer_user_id=None):
         job_posting = self.job_posting_repository.find_by_id(job_posting_id)

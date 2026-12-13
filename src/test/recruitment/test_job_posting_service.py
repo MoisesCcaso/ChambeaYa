@@ -207,6 +207,30 @@ class TestJobPostingApplicationService(unittest.TestCase):
         self.assertEqual(result, expected_list)
         self.mock_repo.search.assert_called_once_with(query="Python", status="publicada")
 
+    def test_search_filters_results_by_skill_case_insensitively(self):
+        python_opening = JobPosting(
+            id=1, title="Backend Dev", required_skills=["Python", "Flask"]
+        )
+        react_opening = JobPosting(id=2, title="Frontend Dev", required_skills=["React"])
+        self.mock_repo.search.return_value = [python_opening, react_opening]
+
+        result = self.service.search(query="Dev", status="publicada", skill="  python  ")
+
+        self.assertEqual(result, [python_opening])
+        self.mock_repo.search.assert_called_once_with(query="Dev", status="publicada")
+
+    def test_search_ignores_blank_skill_filter(self):
+        expected_list = [
+            JobPosting(id=1, required_skills=["Python"]),
+            JobPosting(id=2, required_skills=["React"]),
+        ]
+        self.mock_repo.search.return_value = expected_list
+
+        result = self.service.search(query=None, status="publicada", skill="   ")
+
+        self.assertEqual(result, expected_list)
+        self.mock_repo.search.assert_called_once_with(query=None, status="publicada")
+
     def test_find_by_id_existing_and_missing(self):
         job_posting = JobPosting(id=5, company_id=1, status=JobPosting.STATUS_PUBLISHED)
         self.mock_repo.find_by_id.return_value = job_posting

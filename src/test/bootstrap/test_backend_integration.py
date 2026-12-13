@@ -936,6 +936,57 @@ class BackendIntegrationTest(unittest.TestCase):
             409,
         )
 
+    def test_public_search_filters_job_postings_by_skill_and_query(self):
+        backend_opening = self.prepare_users_and_job_posting()
+        frontend_opening = self.request(
+            self.company,
+            "post",
+            "/convocatorias",
+            201,
+            json={
+                "titulo": "Frontend React",
+                "descripcion": "Desarrollo de interfaces SPA",
+                "habilidades_requeridas": ["React", "TypeScript"],
+                "beneficios": ["Remoto"],
+            },
+        ).get_json()
+        self.request(
+            self.company,
+            "post",
+            f"/convocatorias/{frontend_opening['id']}/publicar",
+            200,
+        )
+
+        by_python = self.request(
+            self.intern,
+            "get",
+            "/convocatorias?habilidad=Python",
+            200,
+        ).get_json()
+        by_lowercase = self.request(
+            self.intern,
+            "get",
+            "/convocatorias?habilidad=python",
+            200,
+        ).get_json()
+        by_query_and_skill = self.request(
+            self.intern,
+            "get",
+            "/convocatorias?q=React&habilidad=typescript",
+            200,
+        ).get_json()
+        by_missing_skill = self.request(
+            self.intern,
+            "get",
+            "/convocatorias?habilidad=HabilidadQueNoExiste",
+            200,
+        ).get_json()
+
+        self.assertEqual([backend_opening["id"]], [item["id"] for item in by_python])
+        self.assertEqual([backend_opening["id"]], [item["id"] for item in by_lowercase])
+        self.assertEqual([frontend_opening["id"]], [item["id"] for item in by_query_and_skill])
+        self.assertEqual([], by_missing_skill)
+
 
 if __name__ == "__main__":
     unittest.main()
