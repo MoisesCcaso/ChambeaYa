@@ -2,7 +2,7 @@
 
 Plataforma web para la gestión de prácticas preprofesionales, conectando estudiantes y empresas mediante postulaciones, seguimiento de procesos, recomendaciones basadas en habilidades y certificación digital de prácticas.
 
-**Stack:** Python 3.12+ · Flask 3 · SQLAlchemy · Alembic · SQLite · Poetry · pytest · Selenium · SonarQube · Jenkins
+**Stack:** Python 3.12+ · Flask 3 · SQLAlchemy · Alembic · SQLite · OpenAPI / Swagger · Poetry · pytest · Postman / Newman · Selenium · JMeter · OWASP ZAP · SonarQube · Docker · Jenkins
 
 ## Inicio rápido
 
@@ -14,7 +14,7 @@ poetry run flask --app bootstrap.app:create_app run --debug --port 5000   # API 
 poetry run flask --app client.app:create_app run --debug --port 5001      # cliente (otra terminal)
 ```
 
-Abre el cliente en `http://127.0.0.1:5001`; la API REST queda en `http://127.0.0.1:5000`. Para una demo con datos precargados, consulta el [modo demo](#92-modo-demo).
+Abre el cliente en `http://127.0.0.1:5001`; la API REST queda en `http://127.0.0.1:5000`, su documentación interactiva **Swagger UI** en `http://127.0.0.1:5000/docs/` y el contrato OpenAPI en `http://127.0.0.1:5000/openapi.json`. Para una demo con datos precargados, consulta el [modo demo](#92-modo-demo).
 
 ---
 
@@ -72,9 +72,25 @@ Abre el cliente en `http://127.0.0.1:5001`; la API REST queda en `http://127.0.0
   - [9.4 Verificación de correo (SMTP)](#94-verificación-de-correo-smtp)
 - [10. Interfaz web](#10-interfaz-web)
 - [11. API REST](#11-api-rest)
+  - [11.1 Documentación OpenAPI 3.0.3 y Swagger UI](#111-documentación-openapi-303-y-swagger-ui)
+  - [11.2 Cómo probar la API (Bearer JWT y CSRF)](#112-cómo-probar-la-api-bearer-jwt-y-csrf)
+  - [11.3 Formato de errores y códigos de estado](#113-formato-de-errores-y-códigos-de-estado)
+  - [11.4 Endpoints por módulo](#114-endpoints-por-módulo)
 - [12. Persistencia y migraciones](#12-persistencia-y-migraciones)
 - [13. Pruebas](#13-pruebas)
 - [14. Integración y despliegue continuo (Jenkins)](#14-integración-y-despliegue-continuo-jenkins)
+  - [14.1 Visión general, trigger y variables del Jenkinsfile](#141-visión-general-trigger-y-variables-del-jenkinsfile)
+  - [14.2 Construcción Automática (Poetry)](#142-construcción-automática-poetry)
+  - [14.3 Pruebas Unitarias, Arquitectura y Cobertura (pytest)](#143-pruebas-unitarias-arquitectura-y-cobertura-pytest)
+  - [14.4 Análisis Estático y Quality Gate (SonarQube)](#144-análisis-estático-y-quality-gate-sonarqube)
+  - [14.5 Staging Efímero](#145-staging-efímero)
+  - [14.6 Pruebas de Performance (JMeter)](#146-pruebas-de-performance-jmeter)
+  - [14.7 Pruebas Funcionales (Selenium)](#147-pruebas-funcionales-selenium)
+  - [14.8 Pruebas de API (Postman y Newman)](#148-pruebas-de-api-postman-y-newman)
+  - [14.9 Pruebas de Seguridad (OWASP ZAP)](#149-pruebas-de-seguridad-owasp-zap)
+  - [14.10 Gestión de Entrega y Despliegue (Docker y Docker Hub)](#1410-gestión-de-entrega-y-despliegue-docker-y-docker-hub)
+  - [14.11 Gestión de Issues y Trazabilidad](#1411-gestión-de-issues-y-trazabilidad)
+  - [14.12 Configuración necesaria en Jenkins](#1412-configuración-necesaria-en-jenkins)
 
 ---
 
@@ -1843,12 +1859,14 @@ Las vistas consumen los endpoints de la [API REST](#11-api-rest) por HTTP: `comm
 
 El backend expone una API REST en JSON (Flask, puerto 5000). Todos los endpoints, incluidos los errores, responden JSON y comparten las mismas convenciones de autenticación, CSRF y errores. Por eso la API se puede probar de punta a punta con `curl`, Postman o cualquier cliente HTTP. El navegador la usa desde el cliente (`:5001`) gracias a CORS: solo los orígenes de `CLIENT_ORIGINS` reciben `Access-Control-Allow-Origin` y `Allow-Credentials`, y el preflight `OPTIONS` responde 200.
 
-### Contrato OpenAPI 3.0.3 y Swagger UI
+## 11.1 Documentación OpenAPI 3.0.3 y Swagger UI
 
 La API publica su especificación formal en formato **OpenAPI 3.0.3** desde [`src/main/bootstrap/openapi.py`](src/main/bootstrap/openapi.py), validada automáticamente contra el mapa real de rutas de Flask (`src/test/bootstrap/test_openapi.py`):
 
-- **Especificación JSON:** `GET /openapi.json` (49 rutas, 56 operaciones y 40 esquemas de datos; consumida también por OWASP ZAP API Scan en Jenkins).
-- **Documentación interactiva (Swagger UI):** `GET /docs/` (soporta autenticación con **Bearer JWT** y token **CSRF** `X-CSRFToken`).
+- **Documentación interactiva (Swagger UI):** `http://127.0.0.1:5000/docs/` — permite inspeccionar modelos/respuestas y probar cada endpoint directamente desde el navegador:
+  1. Obtén el token CSRF en `GET /auth/csrf-token` y el JWT (`access_token`) en `POST /auth/login`.
+  2. Pulsa **Authorize** en Swagger UI para configurar `bearerAuth` (pega el `access_token`) y `csrfToken` (`X-CSRFToken`) para las rutas de escritura.
+- **Especificación JSON:** `http://127.0.0.1:5000/openapi.json` — declara **49 rutas**, **56 operaciones** y **40 esquemas** de datos, y alimenta también el escaneo activo de OWASP ZAP API Scan en Jenkins.
 
 | Módulo / Tag | Propósito | Modelos / Esquemas clave | Operaciones principales |
 |---|---|---|---|
@@ -1861,7 +1879,7 @@ La API publica su especificación formal en formato **OpenAPI 3.0.3** desde [`sr
 | `Notifications` (`/notificaciones`) | Bandeja de avisos internos por eventos de dominio | `Notification`, `UnreadCount`, `MessageResponse` | `GET /notificaciones`, `GET /notificaciones/no-leidas`, `PUT /notificaciones/<id>/leer`, `PUT /notificaciones/leer-todas` |
 | `System` (`/health`) | Sonda de salud y esquema transversal de errores | `Health`, `Error` | `GET /health` |
 
-### Cómo probar la API
+## 11.2 Cómo probar la API (Bearer JWT y CSRF)
 
 1. **Autenticación con Bearer JWT (`HS256`).** `POST /auth/login` devuelve un `access_token` JWT que debe enviarse en la cabecera `Authorization: Bearer $TOKEN` en todos los endpoints protegidos (`@auth_required`).
 2. **Token CSRF en escrituras.** Todo `POST`, `PUT`, `PATCH` y `DELETE` exige la cabecera `X-CSRFToken` junto a la cookie de sesión CSRF (`-c cookies.txt -b cookies.txt`). El token se obtiene con `GET /auth/csrf-token` (respuesta `{"csrf_token": "..."}`).
@@ -1878,7 +1896,7 @@ TOKEN=$(curl -s -X POST "$BASE/auth/login" -b cookies.txt -c cookies.txt \
   | python3 -c "import sys, json; print(json.load(sys.stdin)['access_token'])")
 ```
 
-### Formato de errores y códigos de estado
+## 11.3 Formato de errores y códigos de estado
 
 Todos los errores de la API responden con el mismo cuerpo JSON y un mensaje en español:
 
@@ -1898,6 +1916,8 @@ Todos los errores de la API responden con el mismo cuerpo JSON y un mensaje en e
 | 413 | Archivo de más de 10 MB | `{"error": "El archivo excede el límite de 10 MB"}` |
 | 500 | Error inesperado; el detalle queda en el log del servidor y no se expone | `{"error": "Error interno del servidor"}` |
 | 503 | No se pudo enviar el correo (SMTP) | `{"error": "No se pudo enviar el correo..."}` |
+
+## 11.4 Endpoints por módulo
 
 ### Salud
 
@@ -2185,7 +2205,7 @@ flowchart LR
     s10 -. "si DOCKER_REPO != ''" .-> s11["11. Publicar imagen<br/>(Docker Hub)"]
 ```
 
-### Directivas y variables del `Jenkinsfile`
+## 14.1 Visión general, trigger y variables del Jenkinsfile
 
 - **Concurrencia (`options`):** `timestamps()` y `disableConcurrentBuilds()` garantizan un único build a la vez, ya que tanto el staging (`:5002`/`:5003`) como el despliegue final (`:5000`/`:5001`) usan puertos fijos en el host.
 - **Disparador (`triggers`):** `githubPush()` escucha notificaciones del Webhook de GitHub sobre las ramas configuradas en el Job (`*/development` y `*/main`).
@@ -2196,36 +2216,50 @@ flowchart LR
 
 | # | Etapa | Herramienta / Artefacto | Descripción | Si falla |
 |---|---|---|---|---|
-| 1 | Build (Poetry) | Poetry `2.4.3` · `dist/*.whl` | Crea `.poetry-venv`, instala dependencias desde `poetry.lock`, empaqueta wheel/tar.gz (`poetry build`) y archiva `dist/*` con `fingerprint: true`. | Se detiene |
-| 2 | Pruebas unitarias | `pytest` · `reports/junit.xml` · `reports/coverage.xml` | Ejecuta las 567 pruebas unitarias, arquitectura (`src/test/architecture/`) e integración (`--ignore=src/test/functional`) y genera JUnit + cobertura XML. | Se detiene |
-| 3 | Análisis SonarQube | `sonar-scanner` · `sonar-project.properties` | Envía métricas de código, duplicación, complejidad y cobertura (`reports/coverage.xml`) al servidor `SonarQube`. | Se detiene |
-| 4 | Quality Gate | Webhook SonarQube → Jenkins | Espera el veredicto del Quality Gate (`waitForQualityGate abortPipeline: true`) con timeout de 5 minutos. | Se detiene |
-| 5 | Staging efímero | `scripts/ci/deploy.sh` | Despliega el wheel en `$WORKSPACE/.staging` con BD SQLite nueva en `127.0.0.1:5002` (API) y `127.0.0.1:5003` (cliente). | Se detiene |
-| 6 | Pruebas de rendimiento (JMeter) | Apache JMeter · `reports/jmeter.jtl` · `reports/jmeter-html/` | Adapta el JMX (`prepare_jmeter_plan.py`), ejecuta en modo no gráfico contra `:5002` y valida con `check_jmeter_results.py` (0 fallos, >0 muestras). | Se detiene |
-| 7 | Pruebas funcionales (Selenium) | Selenium WebDriver · `reports/functional.xml` · `reports/functional.html` | Ejecuta las 37 pruebas E2E en Chrome headless contra `:5003`/`:5002` usando Page Objects y archiva reporte HTML autocontenido. | Se detiene |
-| 8 | Pruebas de API (Postman/Newman) | `postman/newman:6-alpine` · `reports/newman.xml` | Ejecuta los 42 escenarios BDD de `postman/` contra `:5002`, validando códigos HTTP, valores de negocio y tiempos de respuesta (`max_response_ms`). | Se detiene |
-| 9 | OWASP ZAP Client y API Scan | `ghcr.io/zaproxy/zaproxy:stable` · `reports/zap-*.{html,json}` | Ejecuta `zap-baseline.py` sobre el cliente (`:5003`) y `zap-api-scan.py` sobre `/openapi.json` (`:5002`). `check_zap_reports.py` bloquea ante alertas **High**. | Se detiene y no despliega |
-| 10 | Despliegue | Docker + `docker compose` · `scripts/ci/deploy_docker.sh` | Construye la imagen multi-stage (`Dockerfile`), respalda SQLite en `chambeaya_data` y levanta `api` (`:5000`) y `client` (`:5001`). | Rollback automático a `:previous` |
-| 11 | Publicar imagen (Docker Hub) | `docker push` *(condicional)* | Se ejecuta solo si `DOCKER_REPO` no está vacío; autentica con `dockerhub-creds` y publica `:build-<N>` y `:latest`. | Se detiene |
+| 1 | [Build (Poetry)](#142-construcción-automática-poetry) | Poetry `2.4.3` · `dist/*.whl` | Crea `.poetry-venv`, instala dependencias desde `poetry.lock`, empaqueta wheel/tar.gz (`poetry build`) y archiva `dist/*` con `fingerprint: true`. | Se detiene |
+| 2 | [Pruebas unitarias](#143-pruebas-unitarias-arquitectura-y-cobertura-pytest) | `pytest` · `reports/junit.xml` · `reports/coverage.xml` | Ejecuta las 567 pruebas unitarias, arquitectura (`src/test/architecture/`) e integración (`--ignore=src/test/functional`) y genera JUnit + cobertura XML. | Se detiene |
+| 3 | [Análisis SonarQube](#144-análisis-estático-y-quality-gate-sonarqube) | `sonar-scanner` · `sonar-project.properties` | Envía métricas de código, duplicación, complejidad y cobertura (`reports/coverage.xml`) al servidor `SonarQube`. | Se detiene |
+| 4 | [Quality Gate](#144-análisis-estático-y-quality-gate-sonarqube) | Webhook SonarQube → Jenkins | Espera el veredicto del Quality Gate (`waitForQualityGate abortPipeline: true`) con timeout de 5 minutos. | Se detiene |
+| 5 | [Staging efímero](#145-staging-efímero) | `scripts/ci/deploy.sh` | Despliega el wheel en `$WORKSPACE/.staging` con BD SQLite nueva en `127.0.0.1:5002` (API) y `127.0.0.1:5003` (cliente). | Se detiene |
+| 6 | [Pruebas de rendimiento (JMeter)](#146-pruebas-de-performance-jmeter) | Apache JMeter · `reports/jmeter.jtl` · `reports/jmeter-html/` | Adapta el JMX (`prepare_jmeter_plan.py`), ejecuta en modo no gráfico contra `:5002` y valida con `check_jmeter_results.py` (0 fallos, >0 muestras). | Se detiene |
+| 7 | [Pruebas funcionales (Selenium)](#147-pruebas-funcionales-selenium) | Selenium WebDriver · `reports/functional.xml` · `reports/functional.html` | Ejecuta las 37 pruebas E2E en Chrome headless contra `:5003`/`:5002` usando Page Objects y archiva reporte HTML autocontenido. | Se detiene |
+| 8 | [Pruebas de API (Postman/Newman)](#148-pruebas-de-api-postman-y-newman) | `postman/newman:6-alpine` · `reports/newman.xml` | Ejecuta los 42 escenarios BDD de `postman/` contra `:5002`, validando códigos HTTP, valores de negocio y tiempos de respuesta (`max_response_ms`). | Se detiene |
+| 9 | [OWASP ZAP Client y API Scan](#149-pruebas-de-seguridad-owasp-zap) | `ghcr.io/zaproxy/zaproxy:stable` · `reports/zap-*.{html,json}` | Ejecuta `zap-baseline.py` sobre el cliente (`:5003`) y `zap-api-scan.py` sobre `/openapi.json` (`:5002`). `check_zap_reports.py` bloquea ante alertas **High**. | Se detiene y no despliega |
+| 10 | [Despliegue](#1410-gestión-de-entrega-y-despliegue-docker-y-docker-hub) | Docker + `docker compose` · `scripts/ci/deploy_docker.sh` | Construye la imagen multi-stage (`Dockerfile`), respalda SQLite en `chambeaya_data` y levanta `api` (`:5000`) y `client` (`:5001`). | Rollback automático a `:previous` |
+| 11 | [Publicar imagen (Docker Hub)](#1410-gestión-de-entrega-y-despliegue-docker-y-docker-hub) | `docker push` *(condicional)* | Se ejecuta solo si `DOCKER_REPO` no está vacío; autentica con `dockerhub-creds` y publica `:build-<N>` y `:latest`. | Se detiene |
 
-## Construcción automática y pruebas base (Etapas 1–4)
+## 14.2 Construcción Automática (Poetry)
 
-1. **Construcción automática:** el pipeline instala Poetry `2.4.3` dentro de `.poetry-venv` en el workspace (sin depender de instalaciones globales), resuelve dependencias exactamente según `poetry.lock` y genera los artefactos reproducibles en `dist/`.
-2. **Pruebas unitarias y arquitectura:** además de los tests de dominio, aplicación, repositorio e integración, ejecuta `src/test/architecture/` asegurando que el monolito modular mantiene aislamiento estricto entre *bounded contexts*, cero FKs cruzadas y cobertura medida en `reports/coverage.xml`.
-3. **SonarQube y Quality Gate:** la etapa 3 ejecuta `sonar-scanner` usando las exclusiones de cobertura configuradas en `sonar-project.properties` (migraciones, cliente estático JS y entrypoints), y la etapa 4 bloquea el avance si no se cumple el Quality Gate.
+El pipeline crea un entorno aislado `.poetry-venv` en el workspace e instala exactamente `poetry==2.4.3` (sin requerir instalaciones globales para el usuario `jenkins`), ejecuta `poetry install --no-interaction` respetando `poetry.lock` y genera el paquete distribuible (`.whl` y `.tar.gz`) mediante `poetry build`. Al finalizar, archiva `dist/*` con `fingerprint: true` para reutilizar el mismo artefacto en staging.
 
-## Pruebas de rendimiento (JMeter)
+## 14.3 Pruebas Unitarias, Arquitectura y Cobertura (pytest)
+
+Ejecuta `.poetry-venv/bin/poetry run pytest --ignore=src/test/functional --junitxml=reports/junit.xml --cov --cov-report=xml`. Además de las pruebas de dominio, aplicación, repositorio e integración, valida automáticamente las reglas del monolito modular (`src/test/architecture/`: aislamiento entre *bounded contexts*, ausencia de FKs y relaciones cruzadas, y dependencias obligatorias). Publica los resultados en Jenkins con `junit 'reports/junit.xml'` y genera `reports/coverage.xml` para SonarQube.
+
+## 14.4 Análisis Estático y Quality Gate (SonarQube)
+
+- **Análisis SonarQube:** la etapa 3 ejecuta `sonar-scanner` dentro de `withSonarQubeEnv('SonarQube')` usando `sonar-project.properties` (Python 3.12, cobertura `reports/coverage.xml` y exclusiones para migraciones, cliente JS estático y entrypoints).
+- **Quality Gate:** la etapa 4 invoca `waitForQualityGate abortPipeline: true` con timeout máximo de 5 minutos esperando el webhook de SonarQube; si no supera el umbral de calidad, el pipeline se detiene antes de desplegar en staging.
+
+## 14.5 Staging Efímero
+
+La etapa 5 ejecuta `scripts/ci/deploy.sh "$WORKSPACE/.staging" "$STAGING_PORT" "$STAGING_CLIENT_PORT"`, levantando una instancia desechable con base SQLite nueva en `127.0.0.1:5002` (API REST) y `127.0.0.1:5003` (cliente web), cargada con `db upgrade` y `seed-demo`. Así las pruebas de carga, E2E, API y escaneo activo de seguridad nunca afectan la base real del servidor.
+
+## 14.6 Pruebas de Performance (JMeter)
 
 JMeter guarda los resultados en `reports/jmeter.jtl` y el tablero HTML en `reports/jmeter-html/`. En CI `scripts/ci/prepare_jmeter_plan.py` desactiva los listeners gráficos en una copia temporal del plan para ejecutar las pruebas en modo no gráfico; el archivo JMX original se conserva para abrirlo desde la interfaz gráfica. Finalmente `scripts/ci/check_jmeter_results.py` falla el build si no hubo muestras o si alguna muestra falló.
 
 En cada agente que ejecute las pruebas de rendimiento se requiere Apache JMeter 5.6.3 y la variable `JMETER_HOME` apuntando a su carpeta raíz (`$JMETER_HOME/bin/jmeter`).
 
-## Pruebas funcionales (Selenium) y de API (Postman/Newman)
+## 14.7 Pruebas Funcionales (Selenium)
 
-- **Selenium (`src/test/functional/`):** recibe `CHAMBEAYA_BASE_URL=http://127.0.0.1:5003` y `CHAMBEAYA_API_URL=http://127.0.0.1:5002`, ejecutando los flujos de registro, login, recuperación, perfiles, convocatorias y postulaciones sobre Chrome headless y generando `reports/functional.xml` y `reports/functional.html`.
-- **Postman/Newman:** corre en contenedor `postman/newman:6-alpine` con `--network host --user "$(id -u):$(id -g)"` (evita problemas de permisos de archivos en `reports/`), montando el workspace en `/etc/newman` contra `http://127.0.0.1:$STAGING_PORT`. Recorre los 42 escenarios BDD en orden y publica `reports/newman.xml` en Jenkins.
+Ejecuta `poetry run pytest src/test/functional` contra el cliente de staging (`CHAMBEAYA_BASE_URL=http://127.0.0.1:5003`) preparando datos vía API (`CHAMBEAYA_API_URL=http://127.0.0.1:5002`). Recorre 37 pruebas E2E en Chrome headless con el patrón Page Object (registro, login, recuperación, perfiles, convocatorias y postulaciones) y genera `reports/functional.xml` y `reports/functional.html`.
 
-## Análisis de seguridad (OWASP ZAP)
+## 14.8 Pruebas de API (Postman y Newman)
+
+Corre en contenedor `postman/newman:6-alpine` con `--network host --user "$(id -u):$(id -g)"` (evita problemas de permisos de archivos en `reports/`), montando el workspace en `/etc/newman` contra `http://127.0.0.1:$STAGING_PORT`. Recorre en orden los 42 escenarios BDD de `postman/ChambeaYa.postman_collection.json`, validando códigos HTTP, valores de negocio y tiempos de respuesta (`max_response_ms`), y publica `reports/newman.xml` con el plugin JUnit (`allowEmptyResults: true`).
+
+## 14.9 Pruebas de Seguridad (OWASP ZAP)
 
 ZAP utiliza Docker con `--network host` para acceder a los puertos loopback del staging, por lo que el agente Jenkins debe ejecutarse en Linux y tener Docker disponible.
 
@@ -2236,21 +2270,20 @@ El análisis comprende dos procesos:
 
 Los reportes `zap-client.{html,json}` y `zap-api.{html,json}` se archivan siempre en el build. `scripts/ci/check_zap_reports.py` inspecciona ambos JSON y rechaza el pipeline únicamente si detecta alertas de severidad **High** (`riskcode == 3`).
 
-## Despliegue y Docker (`scripts/ci/deploy_docker.sh` y `docker-compose.yml`)
+## 14.10 Gestión de Entrega y Despliegue (Docker y Docker Hub)
 
-- **Staging efímero (`scripts/ci/deploy.sh`):** instala cada versión en `.staging/releases/<timestamp>` con una base SQLite aislada en `:5002`/`:5003` para ejecutar JMeter, Selenium, Newman y OWASP ZAP sin afectar al servidor principal.
 - **Imagen Docker (`Dockerfile`):** construcción *multi-stage* sobre `python:3.12-slim` (Poetry genera el `.whl` y la etapa *runtime* lo instala en `/opt/chambeaya/venv` ejecutando bajo el usuario no-root `chambeaya` con `/opt/chambeaya/venv/lib/instance` enlazado a `/data`).
 - **Orquestación (`docker-compose.yml`):** levanta dos servicios conectados a loopback (`api` en `127.0.0.1:5000` y `client` en `127.0.0.1:5001`), con volumen nombrado `chambeaya_data:/data` para persistir SQLite y entregables, migraciones automáticas (`flask db upgrade` + `flask seed-demo`) y *healthchecks* en `/health` y `/`.
 - **Respaldo y rollback (`scripts/ci/deploy_docker.sh`):** detiene PIDs heredados si existieran, etiqueta la imagen estable actual como `:previous`, respalda `/data/chambeaya.db` a `/data/chambeaya.db.bak` dentro del volumen y recrea los contenedores; si los *healthchecks* fallan dentro de 30 s, muestra logs, restaura la base de datos y levanta nuevamente `:previous`.
-- **Publicación opcional en Docker Hub:** si la variable de entorno `DOCKER_REPO` (por ejemplo `<usuario>/chambeaya`) y la credencial `dockerhub-creds` (*Username with password*) están definidas en Jenkins, el pipeline autentica con `docker login` y publica los tags `:build-<N>` y `:latest`.
+- **Publicación opcional en Docker Hub:** si la variable de entorno `DOCKER_REPO` (por ejemplo `<usuario>/chambeaya`) y la credencial `dockerhub-creds` (*Username with password*) están definidas en Jenkins, la etapa 11 autentica con `docker login` y publica los tags `:build-<N>` y `:latest`.
 
 El servidor se ejecuta en modo demo y únicamente en localhost, debido a que `ProductionConfig` exige cookies `Secure` (HTTPS).
 
-## Gestión de Issues y trazabilidad
+## 14.11 Gestión de Issues y Trazabilidad
 
 Cada cambio en el pipeline nace de un Issue en **GitHub Project** (columnas `TO-DO` → `CURRENT` → `ITERATION` → `IN PROGRESS` → `FIX VALIDATION` → `DONE`) y se integra mediante ramas desde `development` con commits vinculados (`Ref #id` / `Fix #id`) y Pull Requests revisados antes de promover a `main` y publicar un **GitHub Release** (`v1.0.0`, `v1.1.0`, …).
 
-## Configuración necesaria en Jenkins
+## 14.12 Configuración necesaria en Jenkins
 
 - **Requisitos del agente:** Python 3, Java y Git. El pipeline instala Poetry en el espacio de trabajo. Para ejecutar Newman, OWASP ZAP y el despliegue en contenedores también se necesita Linux, Docker (`jenkins` en el grupo `docker`) y Docker Compose (`docker compose`).
 - **Plugins:** instala **GitHub**, **SonarQube Scanner**, **JUnit**, **Pipeline**, **Workspace Cleanup** y **Timestamper**.
