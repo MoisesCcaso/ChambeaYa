@@ -42,6 +42,7 @@ Abre el cliente en `http://127.0.0.1:5001`; la API REST queda en `http://127.0.0
   - [5.3 Clean Architecture / DDD](#53-clean-architecture--ddd)
   - [5.4 Context Map](#54-context-map)
   - [5.5 Reglas de dependencia verificadas](#55-reglas-de-dependencia-verificadas)
+  - [5.6 Rediseño a monolito modular (Práctica 08)](#56-rediseño-a-monolito-modular-práctica-08)
 - [6. Prácticas de Desarrollo Aplicadas](#6-prácticas-de-desarrollo-aplicadas)
   - [6.1 Estilos de Programación](#61-estilos-de-programación)
     - [6.1.1 Things](#611-things-cosas--oop)
@@ -277,16 +278,17 @@ class MatchingDomainService:
         return suggestion
 
     def filter_job_postings(self, intern, job_postings, threshold=50.0):
+        """Scores the given job postings; publication is filtered upstream, in SQL."""
         results = []
         for job_posting in job_postings:
-            if job_posting.status != JobPosting.STATUS_PUBLISHED:
-                continue
             suggestion = self.calculate_match(intern, job_posting)
             if suggestion is not None and suggestion.is_compatible(threshold):
                 results.append(suggestion)
 
         return sorted(results, key=lambda r: r.match_score, reverse=True)
 ```
+
+> El dominio de `matching` ya no filtra por estado ni importa `JobPosting` de `recruitment` (tarjeta D1): recibe solo convocatorias publicadas, porque `RecruitmentApi.list_published_job_postings()` las filtra en SQL con `IJobPostingRepository.find_published()`. Así el dominio no depende de otro contexto (regla 3 de [§5.5](#55-reglas-de-dependencia-verificadas)).
 
 ## 4.6 Agregados
 
@@ -296,12 +298,14 @@ Un agregado es un conjunto de entidades relacionadas donde una raíz garantiza l
 
 ```
 Internship (raíz)
-  ├── id, job_application_id, intern_id, status
+  ├── id, job_application_id, intern_id, company_id, status
   ├── Deliverable[]  — solo se acceden/modifican a través de Internship
   └── Evaluation[]   — solo se acceden/modifican a través de Internship
 ```
 
 La raíz `Internship` controla todas las operaciones: no se pueden subir entregables si está finalizada, y no se puede finalizar sin entregables ni sin una evaluación aprobada. Los hijos no existen independientemente de la raíz.
+
+`company_id` es una copia intencional del dueño de la convocatoria (tarjeta A7): con ella, `internships` y `certification` validan que la práctica sea de la empresa sin recorrer práctica → postulación → convocatoria en otro contexto.
 
 ## 4.7 Fábricas
 
@@ -310,7 +314,7 @@ Son objetos que encapsulan la creación de entidades complejas, asegurando que n
 | Fábrica | Crea | Validaciones |
 |---------|------|-------------|
 | `JobPostingFactory` | `JobPosting` en estado borrador | company_id obligatorio, título obligatorio, habilidades y beneficios como lista |
-| `Internship.start` (factory method) | `Internship` en estado `EN_CURSO` | job_application_id e intern_id obligatorios |
+| `Internship.start` (factory method) | `Internship` en estado `EN_CURSO` | job_application_id, intern_id y company_id obligatorios |
 
 **Fragmento — JobPostingFactory:**
 
@@ -351,13 +355,21 @@ Cada repositorio tiene una interfaz en la capa `domain` de su contexto (contrato
 |----------|----------|---------|
 | `IUserRepository` | identity | save(), find_by_email(), find_by_id(), find_by_activation_token(), find_by_password_reset_token() |
 | `IProfileRepository` (`IInternRepository` + `ICompanyRepository`) | profiles | save_intern(), save_company(), find_intern_by_user_id(), find_intern_by_id(), find_company_by_user_id() |
-| `IJobPostingRepository` | recruitment | save(), find_by_id(), find_all(), search(), find_by_company_id(), delete() |
+| `IJobPostingRepository` | recruitment | save(), find_by_id(), find_all(), find_published(), search(), find_by_company_id(), delete() |
 | `IJobApplicationRepository` | recruitment | save(), save_all(), find_by_id(), find_by_intern_id(), find_by_job_posting_id(), find_by_job_posting_and_intern() |
 | `ISuggestionRepository` | matching | save(), find_by_intern_id() |
-| `IInternshipRepository` | internships | save(), find_by_id(), find_by_intern_id(), find_by_job_application_id() |
+| `IInternshipRepository` | internships | save(), find_by_id(), find_by_intern_id(), find_by_job_application_id(), find_by_company_id() |
 | `INotificationWriter` | notifications | save(), mark_as_read(), mark_all_as_read() |
 | `INotificationReader` | notifications | find_by_user_id(), find_unread_by_user_id(), count_unread() |
 | `ICertificateRepository` | certification | save(), find_by_id(), find_by_code(), find_by_internship_id() |
+
+Además de los repositorios, el dominio define otros **puertos** (interfaces) para servicios técnicos, con la misma inversión de dependencias:
+
+| Puerto (domain) | Contexto | Métodos | Implementación (infrastructure) |
+|-----------------|----------|---------|---------------------------------|
+| `IPasswordHasher` | identity | hash(), verify() | `WerkzeugPasswordHasher` |
+| `IAuthEmailSender` | identity | send_activation(), send_password_reset(), send_test() | `SmtpAuthEmailSender` |
+| `ICertificateRenderer` | certification | render_pdf(), render_qr() | `ReportLabQrCertificateRenderer` (ReportLab + QRCode) |
 
 ### Implementaciones (capa infrastructure)
 
@@ -441,8 +453,9 @@ src/main/<contexto>/
 │  infrastructure (repositorios SQLAlchemy, modelos ORM,│
 │                  SMTP)                                │
 └──────────────────────────────────────────────────────┘
-   api.py → API pública interna: fachada (IdentityApi, ProfilesApi, …) y
-            entidades publicadas; lo único que otros contextos pueden usar
+   api.py → API pública interna: fachada (IdentityApi, ProfilesApi, …) que
+            devuelve DTOs inmutables (*Ref, UserSummary), nunca entidades;
+            lo único que otros contextos pueden usar
 ```
 
 Son las capas de la arquitectura objetivo: **Controlador** (`controllers`) → **Aplicación** (`application`) → **Dominio** (`domain`) ← **Persistencia** (`infrastructure`).
@@ -453,25 +466,11 @@ Son las capas de la arquitectura objetivo: **Controlador** (`controllers`) → *
 
 # 5. Visión General de Arquitectura
 
-**Cliente (Vistas) → API REST → Monolito Modular.** Son dos aplicaciones en dos procesos y puertos distintos, que solo se comunican por HTTP:
+**Cliente (Vistas) → API REST → Monolito Modular.** Son dos aplicaciones en dos procesos y puertos distintos. Los dos servidores no se llaman entre sí: el **navegador** descarga las páginas del cliente y luego su JavaScript llama directamente a la API. Lo único que el cliente le pasa al navegador es la dirección de la API (`window.CHAMBEAYA_API_URL`, en `client/templates/base.html`).
 
-```mermaid
-flowchart LR
-    browser(["Navegador"])
-    subgraph client["Cliente (vistas) · src/main/client · :5001"]
-        views["views.py · templates · static<br/>HTML/CSS/JS"]
-    end
-    subgraph api["Monolito modular · API REST · src/main/bootstrap + 7 contextos · :5000"]
-        direction TB
-        rest["controllers (JSON)"] --> appl["application"] --> dom["domain"]
-        infra["infrastructure (persistencia)"] --> dom
-    end
-    db[("BD compartida<br/>SQLite")]
-
-    browser -- "GET páginas" --> client
-    browser -- "fetch JSON · Bearer JWT + X-CSRFToken · CORS" --> api
-    infra --> db
-```
+<p align="center">
+  <img src=".docs/img/arquitectura-general.png" alt="Arquitectura general: el navegador pide las vistas al cliente (:5001) y llama por fetch JSON a la API REST del monolito modular (:5000), que persiste en SQLite" width="900">
+</p>
 
 - **Cliente** (`client.app:create_app`): solo sirve HTML, CSS y JS. No importa código del backend ni accede a la base. El JS llama a la API con `fetch(API_URL + ruta, {credentials: "include"})`, envía `Authorization: Bearer <access_token>` (almacenado en `sessionStorage`), obtiene el CSRF desde `GET /auth/csrf-token` y hace en el navegador las redirecciones según la sesión (`/auth/me`).
 - **API REST** (`bootstrap.app:create_app`): solo responde JSON (también los errores, incluido el 404). Acepta por CORS únicamente los orígenes exactos de `CLIENT_ORIGINS`, con credenciales.
@@ -485,38 +484,16 @@ flowchart LR
 
 ## 5.1 Diagrama de Paquetes
 
-Monolito modular: una sola API Flask y una sola base de datos, divididas en bounded contexts. El cliente es un paquete aparte que no importa el backend. Las flechas indican dependencias de código permitidas.
+Monolito modular: una sola API Flask y una sola base de datos, divididas en 7 bounded contexts. `bootstrap` (composition root) crea y conecta todo; cada contexto tiene sus 4 capas, sus tablas y su fachada `api.py`; las flechas punteadas son eventos de dominio hacia `notifications`, y todos usan el `shared` kernel.
 
-```mermaid
-flowchart TB
-    client[["client (vistas)<br/>views · templates · static"]]
-    subgraph bootstrap["bootstrap (composition root de la API)"]
-        app["app.py · dependencies.py · routes.py · openapi.py<br/>cors.py · error_handlers.py · models.py · migrations"]
-    end
-    subgraph contexts["bounded contexts"]
-        direction LR
-        identity["identity"]
-        profiles["profiles"]
-        recruitment["recruitment"]
-        matching["matching"]
-        internships["internships"]
-        certification["certification"]
-        notifications["notifications"]
-    end
-    subgraph ctx["cada contexto"]
-        direction TB
-        controllers["controllers"] --> application["application"] --> domain["domain"]
-        infrastructure["infrastructure"] --> domain
-        api["api.py (fachada)"] --> application
-        api --> domain
-    end
-    shared[["shared kernel<br/>database · auth (JWT) · errors · domain_events · mixins · web"]]
+<p align="center">
+  <img src=".docs/img/diagrama-paquetes.png" alt="Diagrama de paquetes: bootstrap conecta los 7 bounded contexts, cada uno con sus capas, tablas y fachada; eventos hacia notifications; shared kernel común" width="1000">
+</p>
 
-    bootstrap --> contexts
-    contexts --> shared
-    bootstrap --> shared
-    client -. "HTTP (API REST)" .-> bootstrap
-```
+> **Cómo leer el diagrama (precisiones):**
+> - El cliente (`:5001`) no llama a `bootstrap`: no importa nada del backend y solo entrega páginas. Las llamadas HTTP a la API las hace el navegador (ver [§5](#5-visión-general-de-arquitectura)).
+> - Las flechas horizontales entre contextos son un resumen. Las dependencias exactas (quién consulta la fachada de quién) están en el [Context Map (§5.4)](#54-context-map): por ejemplo, `certification` consulta a `internships`, `recruitment` y `profiles`, y `matching` no provee nada a `internships`.
+> - El `shared` kernel también contiene `domain_events.py` (eventos y bus), `mixins.py` y `web.py` (acceso al contenedor), y las reglas se verifican con todas las pruebas de `src/test/architecture/` (ver [§5.5](#55-reglas-de-dependencia-verificadas)).
 
 ## 5.2 Estructura del Proyecto
 
@@ -682,6 +659,73 @@ Todos los contextos comparten una sola base de datos y una sola cadena de migrac
 11. los contextos forman un **ciclo** de dependencias (se arma el grafo con los imports y con las fachadas que el contenedor inyecta a cada servicio);
 12. una tabla no tiene un único contexto dueño, una **FK** apunta a una tabla de otro contexto o un **`relationship()`** navega hacia un modelo de otro contexto. El dueño se deduce del paquete del modelo (ver *Propiedad de los datos* en §5.4), así que la regla también cubre tablas nuevas.
 
+Además, otros tres archivos de `src/test/architecture/` (en estilo Dado / Cuando / Entonces) comprueban el comportamiento real en la base de datos y en los constructores:
+
+13. `test_no_cross_context_foreign_keys.py` (A5) y `test_no_cross_context_relationships.py` (A6): borrar un usuario no borra en cascada su perfil (ni una empresa sus convocatorias), las FK internas de un contexto siguen activas en SQLite, y la migración de Alembic sube y baja sin perder datos;
+14. `test_required_service_dependencies.py` (D2): cada servicio de aplicación exige sus dependencias en el constructor (sin `None` por defecto ni guardas `_require_*`), y el contenedor puede construirlos todos.
+
+Todas estas pruebas corren en la etapa 2 del pipeline (pytest): si alguien reintroduce un acoplamiento, el build falla y no se despliega.
+
+## 5.6 Rediseño a monolito modular (Práctica 08)
+
+**Punto de partida.** El código ya estaba organizado por bounded context, pero los contextos seguían acoplados por dentro: había FK y `relationship()` del ORM entre tablas de distintos contextos, dependencias cíclicas (`recruitment` ↔ `internships` y contextos ↔ `bootstrap`), fachadas `api.py` que devolvían entidades de dominio, dominios que usaban modelos de otros contextos y lógica de aplicación en los controladores.
+
+**Objetivo.** Que cada contexto sea un módulo realmente independiente, de modo que se pueda extraer como microservicio sin tocar a los demás: datos propios, comunicación solo por fachadas (DTOs) o eventos, y reglas verificadas automáticamente.
+
+El trabajo se dividió en 25 tarjetas (issues #266–#290 en GitHub Project), agrupadas así:
+
+**1. Separación de datos**
+
+| Tarjeta | Issue | Problema | Solución |
+|---|---|---|---|
+| **A5** | [#267](https://github.com/MoisesCcaso/ChambeaYa/issues/267) | 10 FK entre tablas de distintos contextos | Se eliminaron; entre contextos solo se guarda el ID (migración Alembic sin pérdida de datos) |
+| **A6** | [#266](https://github.com/MoisesCcaso/ChambeaYa/issues/266) | `relationship()` del ORM entre contextos (borrar un usuario borraba su perfil en cascada) | Se eliminaron; cada modelo solo navega dentro de su contexto |
+| **A7** | [#279](https://github.com/MoisesCcaso/ChambeaYa/issues/279) | Para saber de qué empresa era una práctica se recorría práctica → postulación → convocatoria | `Internship` guarda una copia de `company_id` |
+| **A17** | [#268](https://github.com/MoisesCcaso/ChambeaYa/issues/268) | No estaba documentado qué contexto es dueño de cada tabla | Tabla de propiedad de datos en [§5.4](#54-context-map) |
+
+**2. Comunicación entre contextos**
+
+| Tarjeta | Issue | Problema | Solución |
+|---|---|---|---|
+| **A1** | [#278](https://github.com/MoisesCcaso/ChambeaYa/issues/278) | Dependencia cíclica entre `recruitment` e `internships` | `internships` avisa con `RecruitmentApi.mark_internship_started`; `recruitment` ya no depende de `internships` |
+| **A3** | [#272](https://github.com/MoisesCcaso/ChambeaYa/issues/272) | Las fachadas `api.py` devolvían entidades de dominio | Devuelven DTOs inmutables (`InternRef`, `JobPostingRef`, `InternshipRef`…) |
+| **A4** | [#274](https://github.com/MoisesCcaso/ChambeaYa/issues/274) | `IdentityApi` exponía el `User` completo (hash de contraseña y tokens) | Devuelve `UserSummary` y aplica la regla con `require_active_user` |
+| **A13** | [#273](https://github.com/MoisesCcaso/ChambeaYa/issues/273) | `internships` conocía la máquina de estados de `JobApplication` | `JobApplicationRef.is_selected` responde la pregunta de negocio; los estados quedan dentro de `recruitment` |
+| **A2** | [#276](https://github.com/MoisesCcaso/ChambeaYa/issues/276) | El dominio de `certification` usaba DTOs de otros tres contextos | Modelo propio `CertifiableInternship`; la capa de aplicación traduce (capa anticorrupción) |
+| **A10** | [#284](https://github.com/MoisesCcaso/ChambeaYa/issues/284) | Los servicios llamaban a `notifications` de forma síncrona | Eventos de dominio (`CandidateSelected`, `CertificateIssued`…) en un bus; `notifications` se suscribe |
+
+**3. Capas y composición**
+
+| Tarjeta | Issue | Problema | Solución |
+|---|---|---|---|
+| **A8** | [#287](https://github.com/MoisesCcaso/ChambeaYa/issues/287) | Autenticación por sesión repetida en cada controlador | JWT con un decorador único `@auth_required` (`shared/auth.py`) |
+| **A9** | [#286](https://github.com/MoisesCcaso/ChambeaYa/issues/286) | Ciclo contextos ↔ `bootstrap` (Service Locator global) | El contenedor se registra en la app y los controladores lo usan vía `shared.web.container` |
+| **A11** | [#283](https://github.com/MoisesCcaso/ChambeaYa/issues/283) | El controlador de certificados usaba el repositorio y generaba el PDF/QR | Lo hace el servicio de aplicación con el puerto `ICertificateRenderer` |
+| **A12** | [#282](https://github.com/MoisesCcaso/ChambeaYa/issues/282) | Lógica de aplicación en los controladores (notificaciones, resolución de empresa) | Movida a los servicios de aplicación |
+| **D2** | [#281](https://github.com/MoisesCcaso/ChambeaYa/issues/281) | Dependencias opcionales y guardas `_require_repositories` | Dependencias obligatorias en el constructor |
+| **D6** | [#271](https://github.com/MoisesCcaso/ChambeaYa/issues/271) | `seed_demo_data` escribía directamente en el ORM de 7 contextos | Usa los servicios de aplicación |
+
+**4. Duplicación y limpieza**
+
+| Tarjeta | Issue | Problema | Solución |
+|---|---|---|---|
+| **D1** | [#280](https://github.com/MoisesCcaso/ChambeaYa/issues/280) | `matching` filtraba convocatorias publicadas en memoria; sugerencias que nunca se leían | Filtro en SQL (`find_published`) y sugerencias resueltas |
+| **D3** | [#275](https://github.com/MoisesCcaso/ChambeaYa/issues/275) | Validación de rol/estado duplicada en los servicios de `profiles` | Se usa `IdentityApi.require_active_user` |
+| **D4** | [#277](https://github.com/MoisesCcaso/ChambeaYa/issues/277) | El shared kernel tenía mensajes propios de cada contexto | Cada contexto tiene su `messages.py`; `shared` queda solo con lo técnico |
+| **D5** | [#270](https://github.com/MoisesCcaso/ChambeaYa/issues/270) | Serializadores `_dump_list`/`_load_list` copiados en 3 repositorios | Tipo de columna común `JsonList` (`shared/database.py`) |
+| **B1** | [#285](https://github.com/MoisesCcaso/ChambeaYa/issues/285) | `/matching/calcular` creaba una notificación nueva en cada llamada | Solo se notifica si hay sugerencias nuevas |
+
+**5. Contrato, frontend y verificación**
+
+| Tarjeta | Issue | Problema | Solución |
+|---|---|---|---|
+| **A14** | [#288](https://github.com/MoisesCcaso/ChambeaYa/issues/288) | Contrato OpenAPI incompleto | OpenAPI 3.0.3 con schemas, tags por módulo y `bearerAuth`; Swagger UI en `/docs/` |
+| **A15** | [#289](https://github.com/MoisesCcaso/ChambeaYa/issues/289) | `app.js` del cliente con todo el frontend | JS dividido por bounded context (`static/js/contexts/`) |
+| **A16** | [#269](https://github.com/MoisesCcaso/ChambeaYa/issues/269) | Las pruebas de arquitectura no cubrían dominio aislado, FK ni ciclos | Reglas 3, 11 y 12 de [§5.5](#55-reglas-de-dependencia-verificadas) |
+| **V1** | [#290](https://github.com/MoisesCcaso/ChambeaYa/issues/290) | — | Verificación final (pytest, SonarQube, Selenium, Postman) y merge a `main` |
+
+**Resultado.** Ningún contexto importa el código interno de otro ni a `bootstrap`; no hay FK, `relationship()` ni ciclos entre contextos; y cada regla está protegida por una prueba de [§5.5](#55-reglas-de-dependencia-verificadas) que corre en Jenkins antes de desplegar.
+
 ---
 
 # 6. Prácticas de Desarrollo Aplicadas
@@ -771,7 +815,7 @@ class JobPostingState(ABC):
 # src/main/bootstrap/error_handlers.py — traducción centralizada a HTTP
 @app.errorhandler(DomainError)
 def handle_domain_error(error):
-    return jsonify({"error": str(error)}), error.status_code
+    return _error(str(error), error.status_code)  # _error → jsonify({"error": ...}), código
 ```
 
 ### 6.1.3 Persistent-Tables (Tablas Persistentes)
@@ -948,9 +992,10 @@ class Notification:
 # src/main/recruitment/infrastructure/sqlalchemy_job_posting_repository.py
 def _to_job_posting_domain(self, model): ...
 
-def _dump_list(self, values): ...
+# src/main/recruitment/infrastructure/sqlalchemy_job_application_repository.py
+def _upsert(self, job_application): ...
 
-def _load_list(self, value): ...
+def _to_job_application_domain(self, model): ...
 ```
 
 ### Imports ordenados por capa arquitectónica
@@ -2133,15 +2178,15 @@ Para reiniciar la base de desarrollo, detén la aplicación, elimina únicamente
 
 # 13. Pruebas
 
-La suite está en `src/test/` y se divide por bounded context:
+La suite está en `src/test/` y se divide por bounded context. Las pruebas de API con Postman / Newman están aparte, en la carpeta `postman/` de la raíz (ver más abajo).
 
 | Carpeta | Tipo | Necesita la app levantada |
 |---------|------|---------------------------|
 | `identity/`, `profiles/`, `recruitment/`, `matching/`, `internships/`, `certification/`, `notifications/`, `shared/` | Unitarias y de repositorio (dominio, aplicación e infraestructura de cada contexto) | No |
-| `architecture/` | Reglas de dependencia entre contextos y capas | No |
-| `bootstrap/` | Integración: app, contenedor, manejo de errores, plantillas y flujos HTTP completos con SQLite en memoria | No |
+| `architecture/` | Reglas del monolito modular: dependencias entre contextos y capas, ciclos, FK y `relationship()` entre contextos, dependencias obligatorias (ver [§5.5](#55-reglas-de-dependencia-verificadas)) | No |
+| `bootstrap/` | Integración: app, contenedor, manejo de errores, CORS, OpenAPI y flujos HTTP completos con SQLite en memoria | No |
+| `client/` | Cliente web: vistas, plantillas y assets estáticos | No |
 | `functional/` | Funcionales de caja negra con Selenium | Sí, en modo demo |
-| `postman/` | Pruebas automatizadas de API estilo BDD con Postman / Newman | Sí, en modo demo |
 
 pytest descubre tanto las clases `unittest.TestCase` como las pruebas pytest. Los comandos funcionan igual en PowerShell, Linux y macOS.
 
@@ -2222,7 +2267,7 @@ flowchart LR
 | 4 | [Quality Gate](#144-análisis-estático-y-quality-gate-sonarqube) | Webhook SonarQube → Jenkins | Espera el veredicto del Quality Gate (`waitForQualityGate abortPipeline: true`) con timeout de 5 minutos. | Se detiene |
 | 5 | [Staging efímero](#145-staging-efímero) | `scripts/ci/deploy.sh` | Despliega el wheel en `$WORKSPACE/.staging` con BD SQLite nueva en `127.0.0.1:5002` (API) y `127.0.0.1:5003` (cliente). | Se detiene |
 | 6 | [Pruebas de rendimiento (JMeter)](#146-pruebas-de-performance-jmeter) | Apache JMeter · `reports/jmeter.jtl` · `reports/jmeter-html/` | Adapta el JMX (`prepare_jmeter_plan.py`), ejecuta en modo no gráfico contra `:5002` y valida con `check_jmeter_results.py` (0 fallos, >0 muestras). | Se detiene |
-| 7 | [Pruebas funcionales (Selenium)](#147-pruebas-funcionales-selenium) | Selenium WebDriver · `reports/functional.xml` · `reports/functional.html` | Ejecuta las 37 pruebas E2E en Chrome headless contra `:5003`/`:5002` usando Page Objects y archiva reporte HTML autocontenido. | Se detiene |
+| 7 | [Pruebas funcionales (Selenium)](#147-pruebas-funcionales-selenium) | Selenium WebDriver · `reports/functional.xml` · `reports/functional.html` | Ejecuta las 39 pruebas E2E en Chrome headless contra `:5003`/`:5002` usando Page Objects y archiva reporte HTML autocontenido. | Se detiene |
 | 8 | [Pruebas de API (Postman/Newman)](#148-pruebas-de-api-postman-y-newman) | `postman/newman:6-alpine` · `reports/newman.xml` | Ejecuta los 42 escenarios BDD de `postman/` contra `:5002`, validando códigos HTTP, valores de negocio y tiempos de respuesta (`max_response_ms`). | Se detiene |
 | 9 | [OWASP ZAP Client y API Scan](#149-pruebas-de-seguridad-owasp-zap) | `ghcr.io/zaproxy/zaproxy:stable` · `reports/zap-*.{html,json}` | Ejecuta `zap-baseline.py` sobre el cliente (`:5003`) y `zap-api-scan.py` sobre `/openapi.json` (`:5002`). `check_zap_reports.py` bloquea ante alertas **High**. | Se detiene y no despliega |
 | 10 | [Despliegue](#1410-gestión-de-entrega-y-despliegue-docker-y-docker-hub) | Docker + `docker compose` · `scripts/ci/deploy_docker.sh` | Construye la imagen multi-stage (`Dockerfile`), respalda SQLite en `chambeaya_data` y levanta `api` (`:5000`) y `client` (`:5001`). | Rollback automático a `:previous` |
@@ -2253,7 +2298,7 @@ En cada agente que ejecute las pruebas de rendimiento se requiere Apache JMeter 
 
 ## 14.7 Pruebas Funcionales (Selenium)
 
-Ejecuta `poetry run pytest src/test/functional` contra el cliente de staging (`CHAMBEAYA_BASE_URL=http://127.0.0.1:5003`) preparando datos vía API (`CHAMBEAYA_API_URL=http://127.0.0.1:5002`). Recorre 37 pruebas E2E en Chrome headless con el patrón Page Object (registro, login, recuperación, perfiles, convocatorias y postulaciones) y genera `reports/functional.xml` y `reports/functional.html`.
+Ejecuta `poetry run pytest src/test/functional` contra el cliente de staging (`CHAMBEAYA_BASE_URL=http://127.0.0.1:5003`) preparando datos vía API (`CHAMBEAYA_API_URL=http://127.0.0.1:5002`). Recorre 39 pruebas E2E en Chrome headless con el patrón Page Object (registro, login, recuperación, perfiles, convocatorias y postulaciones) y genera `reports/functional.xml` y `reports/functional.html`.
 
 ## 14.8 Pruebas de API (Postman y Newman)
 
