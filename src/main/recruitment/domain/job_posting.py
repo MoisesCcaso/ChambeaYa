@@ -111,6 +111,16 @@ class JobPosting:
         if normalized_benefit and normalized_benefit not in self.benefits:
             self.benefits.append(normalized_benefit)
         return self
+
+    def has_skill(self, skill):
+        normalized_skill = self._normalize_text(skill)
+        if not normalized_skill:
+            return True
+        target = normalized_skill.casefold()
+        return any(
+            str(required_skill).strip().casefold() == target
+            for required_skill in self.required_skills
+        )
     
     def _normalize_text(self, value):
         if value is None:

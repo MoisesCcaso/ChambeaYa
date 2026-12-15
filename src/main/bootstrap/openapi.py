@@ -554,7 +554,8 @@ OPERATIONS = {
     "health.health_check": _contract("Consultar estado de la API", "Health",
         description="Devuelve el estado del servicio.", errors=()),
     "convocatoria.list_job_postings": _contract("Buscar convocatorias", "JobPosting[]",
-        description="Lista convocatorias publicadas y permite filtrar por texto.", errors=(400,)),
+        description="Lista convocatorias publicadas y permite filtrar por texto o habilidad.",
+        errors=(400,)),
     "convocatoria.list_my_job_postings": _contract("Listar mis convocatorias", "JobPosting[]",
         description="Lista las convocatorias administradas por la empresa autenticada.", protected=True,
         errors=(401, 403)),
@@ -825,7 +826,17 @@ def build_openapi_document(app, server_url):
                         "required": False,
                         "schema": {"type": "string"},
                         "description": "Texto para buscar convocatorias publicadas.",
-                    }
+                    },
+                    {
+                        "name": "habilidad",
+                        "in": "query",
+                        "required": False,
+                        "schema": {"type": "string"},
+                        "description": (
+                            "Habilidad requerida (sin distinguir mayúsculas) "
+                            "para filtrar convocatorias publicadas."
+                        ),
+                    },
                 ]
             if contract["request_body"]:
                 operation["requestBody"] = _request_body(contract["request_body"])

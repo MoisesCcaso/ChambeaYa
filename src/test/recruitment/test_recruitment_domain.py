@@ -157,6 +157,17 @@ class TestJobPostingDomain(unittest.TestCase):
                 self.job_posting.validate_deletion()
             self.assertIn("Solo una convocatoria en borrador puede eliminarse", str(ctx.exception))
 
+    def test_has_skill_matches_case_insensitively_and_trims_spaces(self):
+        self.assertTrue(self.job_posting.has_skill("Python"))
+        self.assertTrue(self.job_posting.has_skill("  sqlalchemy  "))
+        self.assertFalse(self.job_posting.has_skill("Rust"))
+
+    def test_has_skill_accepts_blank_filter_and_handles_empty_skills(self):
+        self.assertTrue(self.job_posting.has_skill(None))
+        self.assertTrue(self.job_posting.has_skill(""))
+        self.assertTrue(self.job_posting.has_skill("   "))
+        self.assertFalse(JobPosting(required_skills=[]).has_skill("Python"))
+
 
 class TestJobPostingFactory(unittest.TestCase):
     """Tests for the JobPostingFactory."""

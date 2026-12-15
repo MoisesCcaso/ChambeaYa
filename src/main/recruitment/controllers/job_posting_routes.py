@@ -40,7 +40,11 @@ def get_authenticated_user_id():
 
 @job_posting_bp.get("")
 def list_job_postings():
-    job_postings = build_job_posting_service().search(request.args.get("q"), "publicada")
+    job_postings = build_job_posting_service().search(
+        request.args.get("q"),
+        "publicada",
+        skill=request.args.get("habilidad"),
+    )
     return jsonify([serialize_job_posting(item) for item in job_postings]), 200
 
 
